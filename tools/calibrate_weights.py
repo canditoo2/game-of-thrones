@@ -48,13 +48,17 @@ BASE = dict(
     lannister_port_ship=True,
 )
 
-#: A neutral castle with mustering 1 and no other icons: the positive control.
-FORT_REGION = "crackclaw_point"
+#: Two neutral fortifications with no icons and no neutral force, so the only
+#: difference between the arms is the class: Crackclaw Point is a castle
+#: (mustering 1), Oldtown a stronghold (mustering 2).
+CAPTURE_REGIONS = {
+    "castle_capture": "crackclaw_point",
+    "stronghold_capture": "oldtown",
+}
 
 CONDITIONS = {
-    "fort": "positive control: a footman on a neutral castle (1 victory point, M1)",
-    "castle": "home stronghold turned into a castle: mustering 2 -> 1 (legal direction)",
-    "castle_supply": "castle plus +1 supply icon (the mustering/supply interaction)",
+    "castle_capture": "positive control: a footman on a neutral castle (Crackclaw Point, M1)",
+    "stronghold_capture": "a footman on a neutral stronghold (Oldtown, M2)",
     "power_icon": "+1 printed crown on the home region",
     "supply_icon": "+1 printed supply icon on the home region",
     "power_token": "+1 starting Power token",
@@ -75,7 +79,7 @@ def design_payload(base: Path) -> dict:
         "version": 1,
         "rules": BASE,
         "conditions": CONDITIONS,
-        "fort_region": FORT_REGION,
+        "capture_regions": CAPTURE_REGIONS,
         "houses": list(HOUSES),
         "data_hash": digest.hexdigest()[:16],
     }
@@ -101,14 +105,9 @@ def write_variant(base: Path, target: Path, house: str, condition: str) -> None:
     map_data = json.loads(map_path.read_text(encoding="utf-8"))
     houses_data = json.loads(houses_path.read_text(encoding="utf-8"))
 
-    if condition in ("castle", "castle_supply", "power_icon", "supply_icon"):
+    if condition in ("power_icon", "supply_icon"):
         region = home_region(map_data, house)
-        if condition in ("castle", "castle_supply"):
-            # The legal direction: a stronghold (2) becomes a castle (1), which
-            # also costs the stronghold tiebreak key. The +1 direction (2 -> 3)
-            # leaves the printed board and is not used.
-            region["mustering"] = max(1, int(region.get("mustering", 1)) - 1)
-        if condition in ("supply_icon", "castle_supply"):
+        if condition == "supply_icon":
             region["supply"] = int(region.get("supply", 0)) + 1
         if condition == "power_icon":
             region["power"] = int(region.get("power", 0)) + 1
@@ -116,10 +115,14 @@ def write_variant(base: Path, target: Path, house: str, condition: str) -> None:
             json.dumps(map_data, ensure_ascii=False, indent=1) + "\n",
             encoding="utf-8",
         )
-    elif condition == "fort":
+    elif condition in CAPTURE_REGIONS:
+        # A footman on the neutral region starts with it under the treated
+        # house's control: the same capture, once on a castle and once on a
+        # stronghold. The regions are otherwise identical (no icons, no neutral
+        # force), so the contrast is the fortification class.
         spec = next(item for item in houses_data["houses"] if item["id"] == house)
         units = spec.setdefault("starting_units", {}).setdefault(
-            FORT_REGION, {"footmen": 0, "knights": 0, "ships": 0, "siege": 0}
+            CAPTURE_REGIONS[condition], {"footmen": 0, "knights": 0, "ships": 0, "siege": 0}
         )
         units["footmen"] = int(units.get("footmen", 0)) + 1
         houses_path.write_text(
@@ -262,8 +265,8 @@ def summarize(rows: list[dict], *, bootstrap: bool = True) -> dict:
                 - sum(row["stats"]["control"][key] for row in rows) / n
                 for key in ("castles", "strongholds", "supply", "power")
             }
-    # Holm over the five substantial conditions (fort and placebo are checks).
-    family = [name for name in out if name not in ("fort", "placebo")]
+    # Holm over the substantial conditions (the two captures and placebo are checks).
+    family = [name for name in out if name not in ("castle_capture", "placebo")]
     ordered = sorted(family, key=lambda name: out[name]["p_mcnemar"])
     m = len(ordered)
     previous = 0.0
@@ -272,11 +275,11 @@ def summarize(rows: list[dict], *, bootstrap: bool = True) -> dict:
         previous = max(previous, adjusted)
         out[name]["p_holm"] = previous
     # Ratios to the rules' 1/7 victory share, bootstrapped over seeds. The
-    # measured fort effect is reported alongside as a positive control; the
-    # ratio to it is the more honest scale once the run is done.
-    fort = 1.0 / 7.0
+    # castle capture is the positive control; the ratio to it prices an asset
+    # in captured castles.
+    rules_share = 1.0 / 7.0
     ratios_by_condition = {name: [] for name in out}
-    if bootstrap and "fort" in out:
+    if bootstrap and "castle_capture" in out:
         rng = random.Random(0)
         for _ in range(400):
             sample = [rows[rng.randrange(len(rows))] for _ in range(len(rows))]
@@ -285,22 +288,24 @@ def summarize(rows: list[dict], *, bootstrap: bool = True) -> dict:
                 name: sum(row["wins"][name] for row in sample) / len(sample) - base
                 for name in out
             }
-            if effects["fort"] <= 0:
+            if effects["castle_capture"] <= 0:
                 continue
             for name in out:
-                ratios_by_condition[name].append(effects[name] / effects["fort"])
+                ratios_by_condition[name].append(effects[name] / effects["castle_capture"])
     for name, stats in out.items():
-        stats["victory_units_rules"] = stats["delta"] / fort
+        stats["victory_units_rules"] = stats["delta"] / rules_share
         stats["victory_units_rules_ci95"] = [
-            stats["ci95"][0] / fort,
-            stats["ci95"][1] / fort,
+            stats["ci95"][0] / rules_share,
+            stats["ci95"][1] / rules_share,
         ]
         ratios = sorted(ratios_by_condition[name])
         if ratios:
-            stats["ratio_to_fort"] = (
-                stats["delta"] / out["fort"]["delta"] if out["fort"]["delta"] else None
+            stats["ratio_to_castle_capture"] = (
+                stats["delta"] / out["castle_capture"]["delta"]
+                if out["castle_capture"]["delta"]
+                else None
             )
-            stats["ratio_to_fort_ci95"] = [
+            stats["ratio_to_castle_capture_ci95"] = [
                 ratios[int(0.025 * (len(ratios) - 1))],
                 ratios[int(0.975 * (len(ratios) - 1))],
             ]
@@ -315,22 +320,16 @@ def state_signature(data_dir: str, seed: int) -> str:
 def pairing_check(dirs: dict[str, dict[str, str]], seeds: int = 6) -> None:
     """The two arms must share the whole post-setup state but the perturbation.
 
-    A map-only change (mustering or an icon) must leave the state byte-identical:
-    the state carries power, supply and units, not the printed icons. A state
-    change is normalised on the treated house and then compared.
+    A map-only change (a printed icon) must leave the state byte-identical: the
+    state carries power, supply and units, not the printed icons. A state change
+    is normalised on the treated house and then compared.
     """
     for seed in range(seeds):
         house = HOUSES[seed % 6]
         control = state_signature(dirs["control"][house], seed)
         for condition in CONDITIONS:
             variant = state_signature(dirs[condition][house], seed)
-            if condition in (
-                "castle",
-                "castle_supply",
-                "power_icon",
-                "supply_icon",
-                "placebo",
-            ):
+            if condition in ("power_icon", "supply_icon", "placebo"):
                 if variant != control:
                     raise SystemExit(
                         f"pairing broke at seed {seed} ({condition}/{house}): "
@@ -410,7 +409,7 @@ def main() -> int:
             tight = all(
                 stats["ci95"][1] - stats["ci95"][0] <= 2 * args.target_half_width
                 for name, stats in summary.items()
-                if name not in ("fort", "placebo")
+                if name not in ("castle_capture", "placebo")
             )
             print(
                 f"{len(done)} seeds; "
@@ -433,7 +432,7 @@ def main() -> int:
         "design": {
             "seeds": len(rows),
             "conditions": CONDITIONS,
-            "fort_region": FORT_REGION,
+            "capture_regions": CAPTURE_REGIONS,
             "rules": BASE,
         },
         "results": summary,
