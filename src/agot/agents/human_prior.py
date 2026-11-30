@@ -89,6 +89,37 @@ class HumanPrior:
             return _ratio(house_counts, canonical)
         return _ratio(self.orders_global, canonical)
 
+    def order_cell(self, house: str, round_number: int, region: str) -> dict:
+        return self.orders.get(house, {}).get(str(round_number), {}).get(region, {})
+
+    def order_count(self, house: str, round_number: int, region: str) -> int:
+        return sum(self.order_cell(house, round_number, region).values())
+
+    def order_book(
+        self,
+        house: str,
+        round_number: int,
+        region: str,
+        *,
+        min_count: int = 100,
+        min_share: float = 0.6,
+    ) -> str | None:
+        """The deterministic round-1/2 opening order when the cell is dense."""
+        if round_number > 2:
+            return None
+        cell = self.order_cell(house, round_number, region)
+        total = sum(cell.values())
+        if total < min_count:
+            return None
+        best, count = max(cell.items(), key=lambda item: item[1])
+        if count / total < min_share:
+            return None
+        return best
+
+    def action_count(self, kind: str, house: str, round_number: int) -> int:
+        cell = self.actions.get(kind, {}).get(house, {}).get(str(round_number), {})
+        return sum(cell.values())
+
     def action_prior(self, kind: str, house: str, round_number: int, key: str) -> float:
         house_round = self.actions.get(kind, {}).get(house, {}).get(str(round_number), {})
         if house_round:
@@ -107,24 +138,65 @@ class HumanPriorPolicy(GreedyPolicy):
 
     name = "human-prior"
 
+    #: Prior weight per decision kind, in standard deviations of the greedy
+    #: score: one prior z is worth this many greedy z. Orders are where the
+    #: greedy heuristic is weakest and the archive densest; raids and
+    #: consolidates are already well handled by the greedy.
+    PRIOR_WEIGHTS = {
+        ActionKind.PLACE_ORDER: 1.2,
+        ActionKind.MARCH: 1.0,
+        ActionKind.MUSTER: 0.6,
+        ActionKind.UPGRADE: 0.6,
+        ActionKind.RESOLVE_RAID: 0.4,
+    }
+
+    #: Per-kind sampling temperature. Kinds the greedy does not score at all
+    #: (Raven, blade, consolidate-muster) stay deterministic instead of being
+    #: sampled uniformly.
+    TEMPERATURES = {
+        ActionKind.PLACE_ORDER: 0.45,
+        ActionKind.MARCH: 0.3,
+        ActionKind.RESOLVE_RAID: 0.3,
+        ActionKind.MUSTER: 0.3,
+        ActionKind.UPGRADE: 0.3,
+    }
+
+    #: Keep the sampled tail short; with 15-45 candidates the softmax tail is
+    #: mostly noise.
+    TOP_K = 4
+
     def __init__(
         self,
         prior: HumanPrior,
         seed: int | None = None,
         *,
-        temperature: float = 0.8,
-        prior_weight: float = 1.5,
+        temperature: float | None = None,
+        prior_scale: float = 1.0,
     ) -> None:
         super().__init__(seed, noise=0.0)
         self.prior = prior
         self.temperature = temperature
-        self.prior_weight = prior_weight
+        self.prior_scale = prior_scale
+
+    def _temperature_for(self, actions: list[Action]) -> float:
+        if self.temperature is not None:
+            return self.temperature
+        kinds = {action.kind for action in actions}
+        if len(kinds) != 1:
+            return 0.0
+        return self.TEMPERATURES.get(next(iter(kinds)), 0.0)
+
+    def _weight_for(self, action: Action) -> float:
+        return self.prior_scale * self.PRIOR_WEIGHTS.get(action.kind, 0.0)
 
     def _prior(self, game: Game, action: Action) -> float:
         house = action.house or game.current_player() or ""
         round_number = int(game.state.round)
         kind = action.kind
         if kind is ActionKind.PLACE_ORDER and action.region and action.order:
+            book = self.prior.order_book(house, round_number, action.region)
+            if book is not None:
+                return 1.0 if canonical_order(action.order) == book else 0.0
             return self.prior.order_prior(house, round_number, action.region, action.order)
         if kind is ActionKind.MARCH and action.region and action.target:
             key = f"{action.region}>{action.target}"
@@ -139,6 +211,22 @@ class HumanPriorPolicy(GreedyPolicy):
             return self.prior.action_prior("muster", house, round_number, key)
         return 0.0
 
+    def _prior_count(self, game: Game, action: Action) -> int:
+        house = action.house or game.current_player() or ""
+        round_number = int(game.state.round)
+        kind = action.kind
+        if kind is ActionKind.PLACE_ORDER and action.region:
+            return self.prior.order_count(house, round_number, action.region)
+        if kind is ActionKind.MARCH:
+            return self.prior.action_count("march", house, round_number)
+        if kind is ActionKind.RESOLVE_RAID:
+            return self.prior.action_count("raid", house, round_number)
+        if kind is ActionKind.RESOLVE_CONSOLIDATE:
+            return self.prior.action_count("consolidate", house, round_number)
+        if kind in (ActionKind.MUSTER, ActionKind.UPGRADE):
+            return self.prior.action_count("muster", house, round_number)
+        return 0
+
     def decide(self, game: Game) -> tuple[Action, np.ndarray]:
         actions = game.legal_actions()
         if not actions:  # pragma: no cover - defensive
@@ -149,15 +237,36 @@ class HumanPriorPolicy(GreedyPolicy):
             scores = (scores - scores.mean()) / spread
         else:
             scores = scores - scores.mean()
-        prior = np.asarray([self._prior(game, action) for action in actions], dtype=np.float64)
-        combined = scores + self.prior_weight * prior
-        if self.temperature <= 0:
+
+        raw = np.asarray([self._prior(game, action) for action in actions], dtype=np.float64)
+        if raw.sum() > 0:
+            raw = raw / raw.sum()
+            spread = float(raw.std())
+            if spread > 1e-9:
+                raw = (raw - raw.mean()) / spread
+            else:
+                raw = np.zeros_like(raw)
+        counts = np.asarray(
+            [self._prior_count(game, action) for action in actions], dtype=np.float64
+        )
+        top = float(counts.max())
+        confidence = top / (top + 10.0) if top > 0 else 0.0
+        weights = np.asarray([self._weight_for(action) for action in actions], dtype=np.float64)
+        combined = scores + weights * confidence * raw
+
+        temperature = self._temperature_for(actions)
+        if temperature <= 0:
             best = int(np.argmax(combined))
         else:
-            shifted = combined / self.temperature
+            shifted = combined / temperature
             shifted -= shifted.max()
-            weights = np.exp(shifted)
-            best = int(self.rng.choices(range(len(actions)), weights=weights)[0])
+            probs = np.exp(shifted)
+            probs /= probs.sum()
+            k = min(self.TOP_K, len(actions))
+            top_indices = np.argsort(probs)[-k:]
+            tail = probs[top_indices]
+            tail = tail / tail.sum()
+            best = int(self.rng.choices(top_indices.tolist(), weights=tail.tolist())[0])
         return actions[best], one_hot_target(best, len(actions))
 
 

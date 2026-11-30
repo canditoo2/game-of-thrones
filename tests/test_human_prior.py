@@ -67,6 +67,18 @@ def test_action_prior():
     assert prior.action_prior("muster", "stark", 1, "winterfell>knight") == 1.0
 
 
+def test_opening_book_needs_a_dense_cell():
+    data = payload()
+    data["orders"]["stark"]["1"]["winterfell"] = {"march": 110, "defend_1": 10}
+    prior = HumanPrior(data)
+    assert prior.order_book("stark", 1, "winterfell") == "march"
+    assert prior.order_count("stark", 1, "winterfell") == 120
+    # Not in the first two rounds.
+    assert prior.order_book("stark", 3, "winterfell") is None
+    # Too thin.
+    assert prior.order_book("stark", 1, "moat_cailin") is None
+
+
 def test_policy_prior_reads_the_action_fields():
     policy = HumanPriorPolicy(HumanPrior(payload()), seed=7, temperature=0.0)
     game = StubGame()
