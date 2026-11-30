@@ -26,7 +26,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from analyze_human_games import translate_region  # noqa: E402
 
 DEFAULT_GAMES = ROOT / "checkpoints" / "human-games" / "games.ndjson.gz"
-DEFAULT_ROUNDS = ROOT / "checkpoints" / "human-games" / "rounds.ndjson.gz"
 DEFAULT_OUT = ROOT / "checkpoints" / "human-games" / "human_prior.json"
 
 #: The site's order ids to the engine's token families. The two one-strength
@@ -83,7 +82,7 @@ def bump(table: dict, *keys: str) -> None:
     node[keys[-1]] = node.get(keys[-1], 0) + 1
 
 
-def build(games_path: Path, rounds_path: Path) -> dict:
+def build(games_path: Path) -> dict:
     orders: dict = {}
     orders_by_round: dict = {}
     orders_by_house: dict = {}
@@ -91,28 +90,7 @@ def build(games_path: Path, rounds_path: Path) -> dict:
     actions: dict = {}
     actions_by_round: dict = {}
     actions_by_house: dict = {}
-    games = snapshots = 0
-
-    for snapshot in read_lines(rounds_path):
-        if not snapshot.get("full") or not snapshot.get("winner"):
-            continue
-        snapshots += 1
-        game_round = str(int(snapshot["round"]))
-        for region in snapshot.get("regions", []):
-            name = order_family(region.get("order"))
-            if not name:
-                continue
-            units = region.get("units") or []
-            if not units:
-                continue
-            house = units[0][1]
-            region_id = region.get("id")
-            if not region_id:
-                continue
-            bump(orders, house, game_round, region_id, name)
-            bump(orders_by_round, game_round, name)
-            bump(orders_by_house, house, name)
-            orders_global[name] += 1
+    games = reveals = full_reveals = 0
 
     for game in read_lines(games_path):
         logs = (game.get("childGameState") or {}).get("gameLogManager", {}).get("logs") or []
@@ -127,6 +105,33 @@ def build(games_path: Path, rounds_path: Path) -> dict:
                 turn = int(data.get("turn", turn))
                 continue
             game_round = str(turn)
+            if kind == "orders-revealed":
+                # Every reveal carries the board and the orders, including the
+                # 2022 logs that have no gameSnapshot. The turn is the real
+                # round, unlike the ordinal fallback of the compact export.
+                reveals += 1
+                if data.get("gameSnapshot"):
+                    full_reveals += 1
+                for region in data.get("worldState") or []:
+                    order = region.get("order")
+                    if isinstance(order, dict):
+                        order = order.get("type")
+                    name = order_family(order)
+                    if not name:
+                        continue
+                    units = region.get("units") or []
+                    if not units:
+                        continue
+                    first = units[0]
+                    house = first.get("house") if isinstance(first, dict) else first[1]
+                    region_id = translate_region(region.get("id"))
+                    if not house or not region_id:
+                        continue
+                    bump(orders, house, game_round, region_id, name)
+                    bump(orders_by_round, game_round, name)
+                    bump(orders_by_house, house, name)
+                    orders_global[name] += 1
+                continue
             house = data.get("house") or data.get("raider") or data.get("attacker")
             if not house:
                 continue
@@ -168,7 +173,8 @@ def build(games_path: Path, rounds_path: Path) -> dict:
         "version": 1,
         "source": {
             "games": games,
-            "full_snapshots": snapshots,
+            "reveals": reveals,
+            "full_reveals": full_reveals,
         },
         "orders": orders,
         "orders_by_round": orders_by_round,
@@ -189,19 +195,18 @@ def total_counts(node) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--games", type=Path, default=DEFAULT_GAMES)
-    parser.add_argument("--rounds", type=Path, default=DEFAULT_ROUNDS)
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     args = parser.parse_args()
 
-    prior = build(args.games, args.rounds)
+    prior = build(args.games)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(
         json.dumps(prior, ensure_ascii=False, separators=(",", ":")), encoding="utf-8"
     )
     size = args.out.stat().st_size / 1e6
     print(
-        f"games {prior['source']['games']}, full snapshots {prior['source']['full_snapshots']}, "
-        f"{size:.1f} MB -> {args.out}"
+        f"games {prior['source']['games']}, reveals {prior['source']['reveals']} "
+        f"({prior['source']['full_reveals']} full), {size:.1f} MB -> {args.out}"
     )
     for key in ("orders", "actions"):
         print(f"  {key}: {total_counts(prior[key])} observations")

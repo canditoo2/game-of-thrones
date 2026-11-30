@@ -192,8 +192,9 @@ states, which means replaying Swords and Ravens' open-source engine.
 ## Human-prior opponent
 
 `tools/build_human_prior.py` turns the archive into frequency tables:
-`checkpoints/human-games/human_prior.json` (0.6 MB; 49,391 order observations
-from the 2023+ reveals and 141,380 public-action observations from all 740
+`checkpoints/human-games/human_prior.json` (0.7 MB; **62,962** order
+observations from all 1,692 reveals — 1,315 full, including the 2022
+board-only logs — and **141,380** public-action observations from all 740
 games). The same file ships as `src/agot/data/human_prior.json`, so
 `human-prior` works out of the box; regenerate it from a newer archive with the
 tool. Orders are keyed by house, round and region; marches, raids, consolidates
