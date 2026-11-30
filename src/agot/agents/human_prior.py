@@ -49,6 +49,7 @@ class HumanPrior:
     def __init__(self, payload: dict) -> None:
         if payload.get("version") != 1:
             raise ValueError("unsupported human prior version")
+        self.source = payload.get("source", {})
         self.orders = payload.get("orders", {})
         self.orders_by_round = payload.get("orders_by_round", {})
         self.orders_by_house = payload.get("orders_by_house", {})
@@ -60,6 +61,14 @@ class HumanPrior:
     @classmethod
     def load(cls, path: str | Path) -> HumanPrior:
         return cls(json.loads(Path(path).read_text(encoding="utf-8")))
+
+    @classmethod
+    def load_default(cls) -> HumanPrior:
+        """The prior shipped in ``agot/data`` (derived from the local archive)."""
+        from importlib import resources
+
+        path = resources.files("agot.data") / "human_prior.json"
+        return cls(json.loads(path.read_text(encoding="utf-8")))
 
     def order_prior(self, house: str, round_number: int, region: str, key: str) -> float:
         canonical = canonical_order(key)
@@ -162,9 +171,3 @@ def softmax(scores: np.ndarray, temperature: float = 1.0) -> np.ndarray:
     shifted -= shifted.max()
     weights = np.exp(shifted)
     return weights / weights.sum()
-
-
-def load_default(path: str | Path | None = None) -> HumanPrior:
-    root = Path(__file__).resolve().parent.parent.parent.parent
-    default = root / "checkpoints" / "human-games" / "human_prior.json"
-    return HumanPrior.load(path or default)

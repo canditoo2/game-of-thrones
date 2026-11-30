@@ -85,6 +85,12 @@ def test_load(tmp_path):
     assert prior.order_prior("stark", 1, "winterfell", "march") == 0.75
 
 
+def test_packaged_prior_loads():
+    prior = HumanPrior.load_default()
+    assert prior.source.get("games", 0) > 0
+    assert prior.orders
+
+
 def test_missing_version_is_rejected():
     try:
         HumanPrior({"orders": {}})

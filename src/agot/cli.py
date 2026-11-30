@@ -87,11 +87,9 @@ def _policy_factory(name: str, **options):
         )
     if name == "human-prior" or name.startswith("human-prior:"):
         path = name.partition(":")[2] or options.get("human_prior")
-        if not path:
-            path = "checkpoints/human-games/human_prior.json"
         from agot.agents.human_prior import HumanPrior, HumanPriorPolicy
 
-        prior = HumanPrior.load(path)
+        prior = HumanPrior.load(path) if path else HumanPrior.load_default()
         temperature = options.get("temperature", 0.8)
         return lambda house, seed: HumanPriorPolicy(prior, seed=seed, temperature=temperature)
     if name == "net" or name.startswith("net:"):
