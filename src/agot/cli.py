@@ -67,7 +67,8 @@ def _policy_factory(name: str, **options):
     """Build a ``factory(house, seed) -> Policy`` for a named agent.
 
     Besides ``random``, ``greedy`` and ``mcts``, a name of the form
-    ``net:<checkpoint path>`` searches with MCTS over that saved network.
+    ``net:<checkpoint path>`` searches with MCTS over that saved network, and
+    ``human-prior[:<json>]`` samples the Swords and Ravens frequency prior.
     """
 
     if name == "random":
@@ -84,6 +85,15 @@ def _policy_factory(name: str, **options):
             determinizations=determinizations,
             seed=seed,
         )
+    if name == "human-prior" or name.startswith("human-prior:"):
+        path = name.partition(":")[2] or options.get("human_prior")
+        if not path:
+            path = "checkpoints/human-games/human_prior.json"
+        from agot.agents.human_prior import HumanPrior, HumanPriorPolicy
+
+        prior = HumanPrior.load(path)
+        temperature = options.get("temperature", 0.8)
+        return lambda house, seed: HumanPriorPolicy(prior, seed=seed, temperature=temperature)
     if name == "net" or name.startswith("net:"):
         path = name.partition(":")[2] or options.get("checkpoint")
         if not path:

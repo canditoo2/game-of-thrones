@@ -37,7 +37,9 @@ OURS = {
 ALIASES = {"redwyne_straights": "redwyne_straits"}
 
 
-def translate_region(region_id: str) -> str:
+def translate_region(region_id: str | None) -> str | None:
+    if not region_id:
+        return None
     if region_id in OURS:
         return region_id
     if region_id.startswith("port-of-"):

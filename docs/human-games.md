@@ -189,6 +189,29 @@ order-placement decisions at all. It remains a good benchmark and a House
 balance study; the next training idea would have to reconstruct action-phase
 states, which means replaying Swords and Ravens' open-source engine.
 
+## Human-prior opponent
+
+`tools/build_human_prior.py` turns the archive into frequency tables:
+`checkpoints/human-games/human_prior.json` (0.6 MB; 49,391 order observations
+from the 2023+ reveals and 141,380 public-action observations from all 740
+games). Orders are keyed by house, round and region; marches, raids,
+consolidates and musters by house, round and region/target.
+
+`agot/agents/human_prior.py` implements `human-prior[:<json>]`: a `GreedyPolicy`
+whose scores are z-normalised, combined with the human frequency (weight 1.5)
+and sampled with a temperature (0.8). The greedy fallback keeps it legal and
+competent where the archive has no observation; the sampling makes it a
+stochastic, human-style opponent rather than one deterministic heuristic.
+
+```
+agot gauntlet --candidate human-prior:/path/to/human_prior.json \
+    --opponents greedy --games 200
+```
+
+It is a **style prior**, not a clone: the frequencies are marginal, because the
+log has no intermediate board states. Use it as a varied curriculum opponent
+and as a calibration cross-check, not as the main teacher.
+
 ## Planned use
 
 1. **Value benchmark**: encode the reveal positions and measure how well the

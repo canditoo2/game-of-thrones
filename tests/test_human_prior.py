@@ -1,0 +1,102 @@
+"""The human frequency prior and its policy hooks (no engine run needed)."""
+
+from __future__ import annotations
+
+import json
+
+import numpy as np
+
+from agot.agents.human_prior import HumanPrior, HumanPriorPolicy, canonical_order
+from agot.engine.actions import Action
+
+
+def payload() -> dict:
+    return {
+        "version": 1,
+        "orders": {
+            "stark": {
+                "1": {
+                    "winterfell": {"march": 3, "defend_1": 1},
+                }
+            }
+        },
+        "orders_by_round": {"1": {"march": 10, "support": 10}},
+        "orders_by_house": {"stark": {"march": 10, "raid": 10}},
+        "orders_global": {"march": 20, "support": 20},
+        "actions": {
+            "march": {
+                "stark": {
+                    "1": {
+                        "winterfell>white_harbor": 3,
+                        "winterfell>moat_cailin": 1,
+                    }
+                }
+            },
+            "muster": {"stark": {"1": {"winterfell>knight": 2}}},
+        },
+        "actions_by_round": {},
+        "actions_by_house": {},
+    }
+
+
+class StubGame:
+    class State:
+        round = 1
+
+    state = State()
+
+    def current_player(self) -> str:
+        return "stark"
+
+
+def test_order_prior_and_token_families():
+    prior = HumanPrior(payload())
+    assert prior.order_prior("stark", 1, "winterfell", "march") == 0.75
+    assert prior.order_prior("stark", 1, "winterfell", "defend_1a") == 0.25
+    # Unknown region: fall back to the round mix.
+    assert prior.order_prior("stark", 1, "moat_cailin", "march") == 0.5
+    assert canonical_order("defend_1b") == "defend_1"
+    assert canonical_order("consolidate_b") == "consolidate"
+
+
+def test_action_prior():
+    prior = HumanPrior(payload())
+    assert prior.action_prior("march", "stark", 1, "winterfell>white_harbor") == 0.75
+    assert prior.action_prior("march", "stark", 1, "winterfell>moat_cailin") == 0.25
+    assert prior.action_prior("march", "stark", 1, "nowhere>x") == 0.0
+    assert prior.action_prior("muster", "stark", 1, "winterfell>knight") == 1.0
+
+
+def test_policy_prior_reads_the_action_fields():
+    policy = HumanPriorPolicy(HumanPrior(payload()), seed=7, temperature=0.0)
+    game = StubGame()
+    order = Action.place_order("stark", "winterfell", "march")
+    defend = Action.place_order("stark", "winterfell", "defend_2")
+    march = Action.march("stark", "winterfell", "white_harbor")
+    assert policy._prior(game, order) == 0.75
+    assert policy._prior(game, defend) == 0.0
+    assert policy._prior(game, march) == 0.75
+
+
+def test_load(tmp_path):
+    path = tmp_path / "prior.json"
+    path.write_text(json.dumps(payload()), encoding="utf-8")
+    prior = HumanPrior.load(path)
+    assert prior.order_prior("stark", 1, "winterfell", "march") == 0.75
+
+
+def test_missing_version_is_rejected():
+    try:
+        HumanPrior({"orders": {}})
+    except ValueError as error:
+        assert "version" in str(error)
+    else:  # pragma: no cover - defensive
+        raise AssertionError("an unversioned prior must be rejected")
+
+
+def test_softmax_is_normalised():
+    from agot.agents.human_prior import softmax
+
+    weights = softmax(np.array([1.0, 2.0, 3.0]), temperature=1.0)
+    assert abs(float(weights.sum()) - 1.0) < 1e-9
+    assert weights[2] > weights[1] > weights[0]
