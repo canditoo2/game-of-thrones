@@ -200,20 +200,42 @@ games). The same file ships as `src/agot/data/human_prior.json`, so
 tool. Orders are keyed by house, round and region; marches, raids, consolidates
 and musters by house, round and region/target.
 
-`agot/agents/human_prior.py` implements `human-prior[:<json>]`: a `GreedyPolicy`
-whose scores are z-normalised, combined with the human frequency (weight 1.5)
-and sampled with a temperature (0.8). The greedy fallback keeps it legal and
-competent where the archive has no observation; the sampling makes it a
-stochastic, human-style opponent rather than one deterministic heuristic.
+`agot/agents/human_prior.py` implements `human-prior[:<json>]`: the greedy
+score is z-normalised, the prior is normalised over the legal actions and
+z-scored, and the two are combined with per-decision-kind weights (orders 1.2,
+marches 1.0, musters 0.6, raids 0.4), confidence shrinkage (`n/(n+10)`) and
+per-kind temperatures (orders 0.45, marches 0.3). Kinds the greedy does not
+score at all — Raven, blade, consolidate-muster — are deterministic instead of
+uniformly sampled, and sampling keeps only the top four candidates. Round-1/2
+cells with at least 100 observations and a 0.6 top order become an opening book.
 
 ```
-agot gauntlet --candidate human-prior:/path/to/human_prior.json \
-    --opponents greedy --games 200
+agot gauntlet --candidate human-prior --opponents greedy --games 300 --seed 7
 ```
+
+## Human-prior results
+
+Colab, 300 games, one candidate seat against five greedy seats, seed 7:
+
+| version | win rate | 95% CI |
+|---|---|---|
+| greedy candidate (same field) | 14.3% | 10.8–18.8 |
+| initial prior, 200 games, seed 1 | 17.5% | 12.9–23.4 |
+| initial prior, 300 games, seed 7 | 18.3% | 14.4–23.1 |
+| per-kind fixes, old prior | 20.3% | 16.2–25.3 |
+| per-kind fixes + 2022 reveals | **25.7%** | 21.1–30.9 |
+
+The historical "23.3% greedy baseline" is **n=60** and not a valid comparison;
+the paired 300-game greedy run is 14.3%. The 1v5-greedy field is a directional
+screen, not a strength metric: the decisive test is a 3v3 paired match against
+run7 (`evaluate_models_match`), which is also what the run8 gate uses.
 
 It is a **style prior**, not a clone: the frequencies are marginal, because the
 log has no intermediate board states. Use it as a varied curriculum opponent
-and as a calibration cross-check, not as the main teacher.
+(at a low seat rate) and as a calibration cross-check, not as the main teacher.
+The next data lever is conditioning the march/raid/muster tables on the order
+type and board context; the next policy lever is the mixture blend and the
+per-region planning normalisation.
 
 ## Planned use
 
