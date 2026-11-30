@@ -49,6 +49,31 @@ normal captures of an empty fortification, not a home-region downgrade. The
 difference between the two effects is the stronghold premium; no in-game
 fortress → castle transition is modelled anywhere.
 
+## Results (2000 seeds, calibration-castles)
+
+| capture | Δ P(win) | 95% CI | victory units |
+|---|---|---|---|
+| castle_capture (Crackclaw Point, M1) | **+16.2 pp** | [+13.6, +18.7] | 1.13 |
+| stronghold_capture (Oldtown, M2) | **+14.4 pp** | [+11.8, +17.0] | 1.01 |
+| stronghold − castle, paired | **−1.75 pp** | [−4.5, +1.0] | p = 0.23 |
+
+The placebo is exactly 0 and the pairing check passed. The castle capture lands
+on the rules' 1/7 (14.3 pp), which validates the design.
+
+The surprise is the stronghold: at capture it is **not** worth more than a
+castle. The extra mustering point and the stronghold tiebreak are not converted
+by the greedy policy in a remote neutral region — the point is often wasted,
+and the tiebreak is a small end-game effect. By house the difference has no
+consistent sign (only Tyrell's interval excludes zero, at −7.2 pp, one of six
+comparisons).
+
+The earlier `calibration-ship` `castle` condition (home stronghold → castle,
+−11.5 pp) measured something else: the **home** stronghold's mustering, used
+every game, not a generic stronghold's class. It must not be used as a
+per-region stronghold premium. For the per-square table, a fortification is
+worth about 1/7 regardless of class; the mustering value is position-dependent
+and needs its own measurement if it is to be priced.
+
 ## Estimator
 
 For seed `i`: `Y_i(0), Y_i(1) ∈ {0,1}`, `D_i = Y_i(1) − Y_i(0) ∈ {−1,0,+1}`,
