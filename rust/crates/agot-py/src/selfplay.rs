@@ -825,11 +825,7 @@ pub fn selfplay<'py>(
                     } else {
                         record_scripted
                             .get(global)
-                            .map(|houses| {
-                                houses
-                                    .iter()
-                                    .any(|name| name.as_str() == house.name())
-                            })
+                            .map(|houses| houses.iter().any(|name| name.as_str() == house.name()))
                             .unwrap_or(false)
                     };
                     if record_this {
