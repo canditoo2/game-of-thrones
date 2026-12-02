@@ -135,6 +135,37 @@ def test_evaluate_match_splits_the_wins() -> None:
     assert result.average_steps > 0
 
 
+def test_model_vs_factory_swaps_three_seats_each(monkeypatch) -> None:
+    from agot.training import evaluate as evaluate_module
+    from agot.training.evaluate import evaluate_model_vs_factory
+
+    captured = {}
+
+    def fake_play(models, seat_models, scripted, **kwargs):
+        captured["models"] = models
+        captured["seat_models"] = seat_models
+        captured["scripted"] = scripted
+        return ["baratheon", "stark"], [10, 10]
+
+    monkeypatch.setattr(evaluate_module, "_play_model_games", fake_play)
+
+    houses = GameConfig().houses
+    result = evaluate_model_vs_factory(
+        object(), lambda house, seed: object(), games=2, seed=0
+    )
+
+    # Game 0: A takes the first half, B the second; game 1 swaps.
+    assert captured["seat_models"][0] == [0, 0, 0, None, None, None]
+    assert captured["seat_models"][1] == [None, None, None, 0, 0, 0]
+    assert list(captured["scripted"][0]) == list(houses[3:])
+    assert list(captured["scripted"][1]) == list(houses[:3])
+    # Baratheon is A in game 0; Stark is B in game 1.
+    assert result.wins_a == 1
+    assert result.wins_b == 1
+    assert result.draws == 0
+    assert result.win_rate_a == 0.5
+
+
 def test_summarize_plan_counts_a_step_limit_draw() -> None:
     from agot.training.evaluate import (
         GameOutcome,

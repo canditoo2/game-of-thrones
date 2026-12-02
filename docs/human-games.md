@@ -259,7 +259,37 @@ by them, but a sensitivity run with and without 2022 is overdue.
 The honest claim today is: on a fresh 600-game seed-11 block with a fixed
 5×greedy field, the shipped prior wins 39.0% (95% CI 35.2–43.0) against 13.7%
 (11.2–16.7) for the greedy candidate on the same block. That is a strong screen
-against one field; it does not show the bot is near run7.
+against one field; the 3v3 below is the head-to-head.
+
+### 3v3 against run7
+
+Three run7 seats searched with MCTS (128 simulations, one determinization,
+onnx-fp32 leaves) against three scripted human-prior seats, sides swapped every
+game. 120 games in three chunks (seeds 401–403), commit `b5a5ab5`,
+`colab/agot-duel.ipynb`:
+
+| side | wins | win rate | 95% CI |
+|---|---|---|---|
+| human-prior | 84/120 | **70.0%** | 61.3–77.5 |
+| run7 | 36/120 | 30.0% | 22.5–38.7 |
+
+No draws; the chunks agree (70%, 65%, 75%). The scripted side wins without any
+search, so this is playing strength at a fixed net budget, not a compute-matched
+comparison, and the prior samples while run7 plays temperature 0. It is still
+the first head-to-head that puts the human prior above run7, the strongest
+existing checkpoint.
+
+The scripted side sees the same masked snapshot as the network. Orders are
+public from the action phase on (only planning hides them, and the prior's order
+table uses only its own house, round and region); the prior does not read
+opponent House cards or bids, and its fallbacks for those decisions use the
+greedy score. The result is not a hidden-information artefact.
+
+The result changes the planned use. The prior is not only a diversity opponent:
+planning is the phase where the network is weakest and the archive densest, so
+the natural use is a **phase-limited planning teacher** in run9 — record
+PLACE_ORDER decisions from the prior, leave every other phase to search. It is
+still not a full-game BC teacher.
 
 It is a **style prior**, not a clone: the frequencies are marginal, because the
 log has no intermediate board states. Use it as a varied curriculum opponent
