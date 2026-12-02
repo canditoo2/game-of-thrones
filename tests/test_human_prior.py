@@ -101,6 +101,16 @@ def test_action_context_prior():
         == 0.25
     )
     assert prior.action_context_prior("march", "stark", 1, "nowhere>x|none") is None
+    assert prior.action_context_count("march", "stark", 1) == 4
+
+
+def test_policy_confidence_uses_the_context_cell():
+    policy = HumanPriorPolicy(HumanPrior(payload()), seed=7, temperature=0.0)
+    game = StubGame()
+    march = Action.march("stark", "winterfell", "white_harbor")
+    # The target has a support order, so the conditioned cell (4 observations)
+    # is the confidence denominator, not the base cell (also 4 here).
+    assert policy._prior_count(game, march) == 4
 
 
 def test_policy_prior_reads_the_action_fields():

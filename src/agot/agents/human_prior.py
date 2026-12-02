@@ -121,6 +121,10 @@ class HumanPrior:
         cell = self.actions.get(kind, {}).get(house, {}).get(str(round_number), {})
         return sum(cell.values())
 
+    def action_context_count(self, kind: str, house: str, round_number: int) -> int:
+        cell = self.actions_context.get(kind, {}).get(house, {}).get(str(round_number), {})
+        return sum(cell.values())
+
     def action_context_prior(
         self, kind: str, house: str, round_number: int, key: str
     ) -> float | None:
@@ -249,8 +253,16 @@ class HumanPriorPolicy(GreedyPolicy):
         if kind is ActionKind.PLACE_ORDER and action.region:
             return self.prior.order_count(house, round_number, action.region)
         if kind is ActionKind.MARCH:
+            family = self._target_family(game, action.target)
+            key = f"{action.region}>{action.target}|{family}"
+            if self.prior.action_context_prior("march", house, round_number, key) is not None:
+                return self.prior.action_context_count("march", house, round_number)
             return self.prior.action_count("march", house, round_number)
         if kind is ActionKind.RESOLVE_RAID:
+            family = self._target_family(game, action.target)
+            key = f"{action.region}>{action.target or ''}|{family}"
+            if self.prior.action_context_prior("raid", house, round_number, key) is not None:
+                return self.prior.action_context_count("raid", house, round_number)
             return self.prior.action_count("raid", house, round_number)
         if kind is ActionKind.RESOLVE_CONSOLIDATE:
             return self.prior.action_count("consolidate", house, round_number)
