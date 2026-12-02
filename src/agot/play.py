@@ -15,7 +15,7 @@ The desktop application lives in :mod:`agot.gui`; the command::
 
 opens it. :func:`play_interactive` is the small input/output controller shared
 by the GUI and the tests. PyTorch is imported only for ``opponents="net"``;
-the greedy and random fallbacks work on a torch-free install.
+the greedy, random and human-prior fallbacks work on a torch-free install.
 """
 
 from __future__ import annotations
@@ -510,6 +510,16 @@ def make_policies(
                 seed=seed + index * 1009,
             )
         return policies
+    if opponents == "human-prior":
+        # The packaged tables are the same ones the gauntlet and the training
+        # teacher use, so the desktop opponent is the measured scripted side.
+        from agot.agents.human_prior import HumanPrior, HumanPriorPolicy
+
+        prior = HumanPrior.load_default()
+        return {
+            house: HumanPriorPolicy(prior, seed=seed + index)
+            for index, house in enumerate(houses)
+        }
     if opponents == "greedy":
         return {
             house: GreedyPolicy(seed + index)
@@ -521,7 +531,8 @@ def make_policies(
             for index, house in enumerate(houses)
         }
     raise ValueError(
-        f"unknown opponent type {opponents!r}; choose 'net', 'greedy' or 'random'"
+        f"unknown opponent type {opponents!r}; choose 'net', 'greedy', 'random' "
+        "or 'human-prior'"
     )
 
 

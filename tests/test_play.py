@@ -153,6 +153,25 @@ def test_resolve_checkpoint_prefers_the_best_checkpoint(tmp_path) -> None:
     assert resolve_checkpoint(tmp_path).endswith("agot-best.pt")
 
 
+def test_make_policies_builds_a_human_prior_seat_for_each_opponent() -> None:
+    from agot.agents.human_prior import HumanPriorPolicy
+    from agot.play import make_policies
+
+    config = GameConfig()
+    policies = make_policies(
+        config,
+        human_house="stark",
+        opponents="human-prior",
+        simulations=1,
+        determinizations=1,
+        checkpoint=None,
+        seed=7,
+    )
+
+    assert set(policies) == set(config.houses) - {"stark"}
+    assert all(isinstance(policy, HumanPriorPolicy) for policy in policies.values())
+
+
 def test_play_interactive_plays_a_typed_action() -> None:
     output: list[str] = []
     result = play_interactive(

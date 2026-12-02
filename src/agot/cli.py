@@ -1231,7 +1231,7 @@ def build_parser() -> argparse.ArgumentParser:
     play.add_argument(
         "--opponents",
         default="net",
-        choices=("net", "greedy", "random"),
+        choices=("net", "greedy", "random", "human-prior"),
         help="how the other five seats are played",
     )
     play.add_argument("--simulations", type=int, default=64)

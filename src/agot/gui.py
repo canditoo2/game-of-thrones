@@ -836,7 +836,7 @@ class SetupPanel(tk.Frame):
         opponent = ttk.Combobox(
             inner,
             textvariable=self._opponent_var,
-            values=("net", "greedy", "random"),
+            values=("net", "greedy", "random", "human-prior"),
             state="readonly",
             width=18,
         )
@@ -952,7 +952,8 @@ class SetupPanel(tk.Frame):
         tk.Label(
             inner,
             text=(
-                "The net opponent reads the selected checkpoint. Two\n"
+                "The net opponent reads the selected checkpoint; human-prior\n"
+                "samples the packaged prior and needs none. Two\n"
                 "determinizations keep your face-down orders and bids hidden."
             ),
             bg=PANEL,
