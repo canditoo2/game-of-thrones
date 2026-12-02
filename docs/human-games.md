@@ -220,42 +220,53 @@ agot gauntlet --candidate human-prior --opponents greedy --games 300 --seed 7
 
 ## Human-prior results
 
-Colab, 300 games, one candidate seat against five greedy seats, seed 7:
+All arms are one candidate seat against five greedy seats, on Colab. Seed 7 is
+the block the policy versions were selected on; seed 11 is the fresh check.
 
-| version | win rate | 95% CI |
-|---|---|---|
-| greedy candidate (same field) | 14.3% | 10.8–18.8 |
-| initial prior, 200 games, seed 1 | 17.5% | 12.9–23.4 |
-| initial prior, 300 games, seed 7 | 18.3% | 14.4–23.1 |
-| per-kind fixes, old prior | 20.3% | 16.2–25.3 |
-| per-kind fixes + 2022 reveals | **25.7%** | 21.1–30.9 |
+| block | version | win rate | 95% CI |
+|---|---|---|---|
+| seed 7, 300 games | greedy candidate | 14.3% | 10.8–18.8 |
+| seed 1, 200 games | initial prior | 17.5% | 12.9–23.4 |
+| seed 7, 300 games | initial prior | 18.3% | 14.4–23.1 |
+| seed 7, 300 games | per-kind fixes, old prior | 20.3% | 16.2–25.3 |
+| seed 7, 300 games | per-kind fixes + 2022 reveals | 25.7% | 21.1–30.9 |
+| **seed 11, 600 games** | **shipped prior (commit 27a8ba7)** | **39.0%** | **35.2–43.0** |
+| seed 11, 600 games | greedy candidate, same runtime | 13.7% | 11.2–16.7 |
 
 The historical "23.3% greedy baseline" is **n=60** and not a valid comparison;
-the paired 300-game greedy run is 14.3%. The 1v5-greedy field is a directional
-screen, not a strength metric: the decisive test is a 3v3 paired match against
-run7 (`evaluate_models_match`), which is also what the run8 gate uses.
+the paired 300-game greedy run is 14.3% and the fresh 600-game one is 13.7%.
+The 1v5-greedy field is a directional screen, not a strength metric: the
+decisive test is a 3v3 paired match against run7 (`evaluate_models_match`),
+which is also what the run8 gate uses.
+
+The 39.0% row is not one of the seed-7 screens: it is a fresh block, run at
+commit `27a8ba7` with the shipped prior and the audits `9cfad81` and `59aef90`
+applied, in the same notebook and runtime as its greedy arm. It is +25.3 pp
+over that arm. The gain over the selected 25.7% row is large enough that the old
+"selected maximum" caveat no longer explains the result; what still limits the
+claim is the field, not the selection.
 
 The 25.7% row predates the conditioned march/raid tables, the vassal filter, the
-muster/upgrade split and the key-level confidence, so those changes are still
-unmeasured. The five versions were also selected on the **same** seed-7 block:
-25.7 is the maximum of that selection, not an unbiased strength estimate. The
-step from 20.3 to 25.7 (the 2022 reveals) is +5.4 pp with p≈0.13 unpaired and is
-not established. A fresh, pre-registered block of 600–1,000 paired games is the
-next measurement. The per-seat split (50 games per house) is consistent with
-noise (χ²=5.96, df=5, p=0.31), so do not cite a house result.
+muster/upgrade split and the key-level confidence; the 39.0% row includes them.
+Per-seat counts are 100 games per house: Lannister 53% and Tyrell 48% lead,
+Martell 31% trails (χ²=11.0, df=5, p≈0.05), which is borderline and not a house
+claim.
 
 The 2022 board-only reveals are about 22% of the order observations and predate
 the Lannister port Ship; they are a different meta. The book cells are unchanged
 by them, but a sensitivity run with and without 2022 is overdue.
 
-The honest claim today is: on 300 games with seed 7 and a fixed 5×greedy field,
-the final version wins 25.7% (95% CI 21.1–30.9) against 14.3% (10.8–18.8) for
-the greedy candidate on the same block — a promising screen on one field and
-one seed block, not a general strength measure.
+The honest claim today is: on a fresh 600-game seed-11 block with a fixed
+5×greedy field, the shipped prior wins 39.0% (95% CI 35.2–43.0) against 13.7%
+(11.2–16.7) for the greedy candidate on the same block. That is a strong screen
+against one field; it does not show the bot is near run7.
 
 It is a **style prior**, not a clone: the frequencies are marginal, because the
 log has no intermediate board states. Use it as a varied curriculum opponent
 (at a low seat rate) and as a calibration cross-check, not as the main teacher.
+Training mixes it into the scripted seats with `--opponent-rate 0.15
+--opponent-human-prior 0.333` (15% of seats scripted, 2:1 greedy:human-prior);
+both flags default off, so existing runs and recipes are unchanged.
 The next data lever is the remaining action tables (muster by port/fortification,
 House cards, bids) and the smoothing/previous-order state; the next policy
 lever is the mixture blend and the per-region planning normalisation.

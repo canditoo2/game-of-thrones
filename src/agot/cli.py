@@ -196,7 +196,12 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
         print(json.dumps({"a": args.a, "b": args.b, **result.as_dict()}, indent=2))
         return 0
 
-    if args.a.startswith("net:") and args.b in ("random", "greedy"):
+    scripted_b = (
+        args.b in ("random", "greedy")
+        or args.b == "human-prior"
+        or args.b.startswith("human-prior:")
+    )
+    if args.a.startswith("net:") and scripted_b:
         from agot.training.evaluate import evaluate_model_vs_factory
 
         result = evaluate_model_vs_factory(
@@ -594,6 +599,7 @@ def _run_training(args: argparse.Namespace) -> int:
         workers=args.workers,
         batch_games=args.batch_games,
         opponent_rate=args.opponent_rate,
+        opponent_human_prior=args.opponent_human_prior,
         temperature=args.temperature,
         temperature_rounds=args.temperature_rounds,
         final_temperature=args.final_temperature,
@@ -1468,7 +1474,16 @@ def build_parser() -> argparse.ArgumentParser:
         "--opponent-rate",
         type=float,
         default=0.0,
-        help="chance a seat is filled by the greedy baseline instead of the net",
+        help="chance a seat is filled by a scripted baseline instead of the net",
+    )
+    train.add_argument(
+        "--opponent-human-prior",
+        type=float,
+        default=0.0,
+        help=(
+            "share of the scripted seats given to the human-prior opponent "
+            "(0 = all greedy; needs --opponent-rate)"
+        ),
     )
     train.add_argument(
         "--temperature",

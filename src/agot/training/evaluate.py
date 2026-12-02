@@ -27,6 +27,7 @@ class MatchResult:
     games: int = 0
     wins_a: int = 0
     wins_b: int = 0
+    draws: int = 0
     win_rate_a: float = 0.0
     win_rate_b: float = 0.0
     average_steps: float = 0.0
@@ -40,6 +41,7 @@ class MatchResult:
             "games": self.games,
             "wins_a": self.wins_a,
             "wins_b": self.wins_b,
+            "draws": self.draws,
             "win_rate_a": self.win_rate_a,
             "win_rate_b": self.win_rate_b,
             "average_steps": self.average_steps,
@@ -460,13 +462,15 @@ def evaluate_model_vs_factory(
     result = MatchResult()
     total_steps = 0
     for game_index, winner in enumerate(winners):
-        seats_a, _ = split_houses(houses, bool(game_index % 2))
+        seats_a, seats_b = split_houses(houses, bool(game_index % 2))
         result.games += 1
         total_steps += steps[game_index]
         if winner in seats_a:
             result.wins_a += 1
-        else:
+        elif winner in seats_b:
             result.wins_b += 1
+        else:
+            result.draws += 1
     result.win_rate_a = result.wins_a / max(1, result.games)
     result.win_rate_b = result.wins_b / max(1, result.games)
     result.average_steps = total_steps / max(1, result.games)
@@ -570,8 +574,10 @@ def summarize_plan(
                 b_wins[house] += 1
         if winner in seats_a:
             result.wins_a += 1
-        else:
+        elif winner in seats_b:
             result.wins_b += 1
+        else:
+            result.draws += 1
     result.win_rate_a = result.wins_a / max(1, result.games)
     result.win_rate_b = result.wins_b / max(1, result.games)
     result.average_steps = total_steps / max(1, result.games)

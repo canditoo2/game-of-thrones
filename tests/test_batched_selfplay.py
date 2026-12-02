@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import random
+
 import numpy as np
 import pytest
 
@@ -247,6 +249,71 @@ def test_parallel_self_play_against_scripted_opponents() -> None:
         workers=1,
         batch_games=2,
         opponent_rate=0.5,
+        seed=0,
+    )
+    records = parallel_self_play(model, plan)
+    assert len(records) == 2
+
+
+def test_scripted_seat_mix_uses_both_opponents() -> None:
+    from agot.agents.human_prior import HumanPriorPolicy
+    from agot.training.parallel import _WORKER, _scripted_seats
+
+    config = GameConfig()
+    options = {
+        "opponent_rate": 1.0,
+        "opponent_human_prior": 0.5,
+        "greedy_noise": 0.0,
+    }
+    _WORKER.pop("human_prior", None)
+    kinds = set()
+    for seed in range(20):
+        seats = _scripted_seats(config, options, random.Random(seed))
+        assert set(seats) == set(config.houses)
+        kinds.update(type(policy) for policy in seats.values())
+    assert GreedyPolicy in kinds
+    assert HumanPriorPolicy in kinds
+
+    prior = _WORKER["human_prior"]
+    recycled = [
+        policy
+        for seed in range(5)
+        for policy in _scripted_seats(config, options, random.Random(seed)).values()
+        if isinstance(policy, HumanPriorPolicy)
+    ]
+    assert recycled
+    assert all(policy.prior is prior for policy in recycled)
+
+
+def test_scripted_seat_mix_off_stays_greedy_only() -> None:
+    from agot.training.parallel import _scripted_seats
+
+    config = GameConfig()
+    options = {
+        "opponent_rate": 1.0,
+        "opponent_human_prior": 0.0,
+        "greedy_noise": 0.0,
+    }
+    for seed in range(5):
+        seats = _scripted_seats(config, options, random.Random(seed))
+        assert seats
+        assert all(type(policy) is GreedyPolicy for policy in seats.values())
+
+
+def test_parallel_self_play_with_human_prior_seats() -> None:
+    pytest.importorskip("torch")
+    from agot.nn.model import PolicyValueNet
+    from agot.training.parallel import SelfPlayPlan, parallel_self_play
+
+    model = PolicyValueNet(hidden=16).eval()
+    plan = SelfPlayPlan(
+        games=2,
+        max_rounds=2,
+        simulations=4,
+        workers=1,
+        batch_games=2,
+        opponent_rate=0.5,
+        opponent_human_prior=1.0,
         seed=0,
     )
     records = parallel_self_play(model, plan)

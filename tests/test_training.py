@@ -135,6 +135,30 @@ def test_evaluate_match_splits_the_wins() -> None:
     assert result.average_steps > 0
 
 
+def test_summarize_plan_counts_a_step_limit_draw() -> None:
+    from agot.training.evaluate import (
+        GameOutcome,
+        MatchGame,
+        MatchPlan,
+        summarize_plan,
+    )
+
+    houses = GameConfig().houses
+    plan = MatchPlan(
+        houses=houses,
+        seed=0,
+        games=(MatchGame(index=0, seed=0, swap=False),),
+    )
+    result = summarize_plan(
+        [GameOutcome(index=0, winner=None, steps=1234)], plan, houses
+    )
+    assert result.games == 1
+    assert result.draws == 1
+    assert result.wins_a == 0
+    assert result.wins_b == 0
+    assert result.win_rate_a == 0.0
+
+
 def test_wilson_interval_brackets_the_mean() -> None:
     low, high = wilson_interval(5, 10)
     assert low < 0.5 < high

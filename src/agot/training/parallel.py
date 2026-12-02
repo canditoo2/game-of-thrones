@@ -11,8 +11,9 @@ which lets a training run reuse its workers instead of paying process spawn and
 ``torch`` import every iteration) — then plays a chunk of games with
 :func:`agot.training.selfplay.batched_self_play` so that its own games are still
 batched together. ``opponent_rate`` hands a random fraction of the seats to a
-scripted greedy baseline, which keeps the self-play from chasing only its own
-style.
+scripted baseline, which keeps the self-play from chasing only its own style;
+``opponent_human_prior`` splits those seats between the greedy baseline and the
+human-prior opponent (0 = all greedy).
 """
 
 from __future__ import annotations
@@ -46,8 +47,11 @@ class SelfPlayPlan:
     workers: int = 0
     #: Games advanced in lockstep inside a worker (amortises the forward pass).
     batch_games: int = 4
-    #: Probability that any single seat is filled by the greedy baseline.
+    #: Probability that any single seat is filled by a scripted baseline.
     opponent_rate: float = 0.0
+    #: Share of those scripted seats given to the human-prior opponent; the
+    #: rest stay greedy. Needs a positive ``opponent_rate``.
+    opponent_human_prior: float = 0.0
     greedy_noise: float = 0.05
     #: Rounds played at ``temperature`` before dropping to ``final_temperature``.
     #: The opening needs exploration; the rest of the game needs a target sharp
@@ -92,6 +96,7 @@ def _options(plan: SelfPlayPlan) -> dict:
         "seed": plan.seed,
         "batch_games": max(1, plan.batch_games),
         "opponent_rate": plan.opponent_rate,
+        "opponent_human_prior": plan.opponent_human_prior,
         "greedy_noise": plan.greedy_noise,
         "phase_budgets": plan.phase_budgets,
         "leaf_backend": plan.leaf_backend,
@@ -114,15 +119,34 @@ def _initialise(payload: dict) -> None:
     _WORKER["evaluator"] = NeuralEvaluator(model)
 
 
+def _human_prior():
+    """Load the packaged prior once per process (workers build seats per game)."""
+    from agot.agents.human_prior import HumanPrior
+
+    if "human_prior" not in _WORKER:
+        _WORKER["human_prior"] = HumanPrior.load_default()
+    return _WORKER["human_prior"]
+
+
 def _scripted_seats(
     config: GameConfig, options: dict, rng: random.Random
 ) -> dict:
     seats = {}
+    share = min(1.0, max(0.0, float(options.get("opponent_human_prior", 0.0))))
     for house in config.houses:
         if rng.random() < options["opponent_rate"]:
-            seats[house] = GreedyPolicy(
-                rng.randrange(1 << 30), noise=options["greedy_noise"]
-            )
+            # One extra draw only when the mix is on, so a greedy-only plan
+            # consumes the same random stream as before this option existed.
+            if share > 0 and rng.random() < share:
+                from agot.agents.human_prior import HumanPriorPolicy
+
+                seats[house] = HumanPriorPolicy(
+                    _human_prior(), rng.randrange(1 << 30)
+                )
+            else:
+                seats[house] = GreedyPolicy(
+                    rng.randrange(1 << 30), noise=options["greedy_noise"]
+                )
     return seats
 
 
