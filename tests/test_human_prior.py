@@ -138,6 +138,24 @@ def test_temperature_ignores_the_always_legal_pass():
     assert policy._temperature_for(actions) == policy.TEMPERATURES[ActionKind.MARCH]
 
 
+def test_all_zero_decision_does_not_crash():
+    from agot.engine.actions import ActionKind
+
+    class ZeroGame:
+        state = StubGame.State()
+
+        def legal_actions(self):
+            return [Action.pass_("stark"), Action.pass_("stark")]
+
+        def current_player(self):
+            return "stark"
+
+    policy = HumanPriorPolicy(HumanPrior(payload()), seed=3)
+    action, target = policy.decide(ZeroGame())
+    assert action.kind is ActionKind.PASS
+    assert float(target.sum()) == 1.0
+
+
 def test_policy_prior_reads_the_action_fields():
     policy = HumanPriorPolicy(HumanPrior(payload()), seed=7, temperature=0.0)
     game = StubGame()

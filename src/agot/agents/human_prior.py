@@ -336,7 +336,7 @@ class HumanPriorPolicy(GreedyPolicy):
             # All-zero unscored decisions (Raven) would otherwise always pick
             # the first legal action; sample reproducibly among the ties.
             if combined.max() - combined.min() < 1e-9 and not np.any(weights):
-                best = int(self.rng.choice(len(actions)))
+                best = int(self.rng.randrange(len(actions)))
         else:
             shifted = combined / temperature
             shifted -= shifted.max()
