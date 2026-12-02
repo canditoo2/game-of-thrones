@@ -66,6 +66,82 @@ def test_scripted_seats_record_identical_games_cache_on_and_off(record, determin
     assert_same_results(results[0], results[1])
 
 
+def test_scripted_kinds_only_sends_order_decisions_to_python():
+    """A planning teacher scripts PLACE_ORDER and searches every other phase."""
+    from agot.engine.observation import HOUSE_ORDER
+
+    spec = dict(
+        TRAINING_SPEC,
+        games=2,
+        batch_games=2,
+        max_rounds=3,
+        determinizations=1,
+    )
+    house = "stark"
+    spec["scripted"] = [[house], [house]]
+    spec["scripted_kinds"] = [[["place_order"]], [["place_order"]]]
+    spec["record_opponents"] = True
+    seen = []
+
+    def decide(game_index, scripted_house, game):
+        view = RustGame(game)
+        actions = view.legal_actions()
+        kinds = [action.kind.value for action in actions]
+        assert "place_order" in kinds
+        seen.append((game_index, scripted_house, kinds))
+        index = kinds.index("place_order")
+        target = [1.0 if position == index else 0.0 for position in range(len(actions))]
+        return index, target
+
+    result = core.selfplay(spec, hashing_evaluator(5), decide)
+    assert seen
+    assert all(
+        game_index in (0, 1) and scripted_house == house
+        for game_index, scripted_house, _ in seen
+    )
+    assert all("place_order" in kinds for _, _, kinds in seen)
+
+    steps, examples_per_game = result[7], result[8]
+    records = rust_engine._unpack(result, 2)
+    assert sum(steps) == sum(examples_per_game)
+    teacher = [
+        example
+        for record in records
+        for example in record.examples
+        if example.player == HOUSE_ORDER.index(house)
+    ]
+    assert teacher
+    assert any(max(example.policy) == 1.0 for example in teacher)
+
+
+def test_record_scripted_skips_the_other_scripted_seats():
+    """A recorded teacher leaves a fully scripted greedy seat out of the buffer."""
+    from agot.engine.observation import HOUSE_ORDER
+
+    spec = dict(
+        TRAINING_SPEC,
+        games=1,
+        batch_games=1,
+        max_rounds=2,
+        determinizations=1,
+    )
+    spec["scripted"] = [["stark", "lannister"]]
+    spec["scripted_kinds"] = [[[], []]]
+    spec["record_opponents"] = False
+    spec["record_scripted"] = [["stark"]]
+
+    def decide(game_index, house, game):
+        view = RustGame(game)
+        actions = view.legal_actions()
+        return 0, [1.0] + [0.0] * (len(actions) - 1)
+
+    result = core.selfplay(spec, hashing_evaluator(5), decide)
+    records = rust_engine._unpack(result, 1)
+    players = {example.player for example in records[0].examples}
+    assert HOUSE_ORDER.index("stark") in players
+    assert HOUSE_ORDER.index("lannister") not in players
+
+
 @pytest.mark.parametrize("record", [False, True])
 def test_scripted_decisions_match_greedy_on_a_full_view(record):
     """Each driver decision equals ``GreedyPolicy.decide`` on a full clone.

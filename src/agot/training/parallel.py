@@ -52,6 +52,11 @@ class SelfPlayPlan:
     #: Share of those scripted seats given to the human-prior opponent; the
     #: rest stay greedy. Needs a positive ``opponent_rate``.
     opponent_human_prior: float = 0.0
+    #: Probability that a game gives one seat's PLACE_ORDER decisions to the
+    #: human prior and records them as training targets. The rest of that seat
+    #: is searched normally, so this is a planning teacher, not a scripted seat.
+    #: It can be combined with ``opponent_rate``: only the teacher is recorded.
+    planning_teacher_rate: float = 0.0
     greedy_noise: float = 0.05
     #: Rounds played at ``temperature`` before dropping to ``final_temperature``.
     #: The opening needs exploration; the rest of the game needs a target sharp
@@ -97,6 +102,7 @@ def _options(plan: SelfPlayPlan) -> dict:
         "batch_games": max(1, plan.batch_games),
         "opponent_rate": plan.opponent_rate,
         "opponent_human_prior": plan.opponent_human_prior,
+        "planning_teacher_rate": plan.planning_teacher_rate,
         "greedy_noise": plan.greedy_noise,
         "phase_budgets": plan.phase_budgets,
         "leaf_backend": plan.leaf_backend,
@@ -150,29 +156,56 @@ def _scripted_seats(
     return seats
 
 
+def _planning_teacher_seats(
+    config: GameConfig, options: dict, rng: random.Random
+) -> tuple[dict, dict]:
+    """One game's order teacher: one seat, PLACE_ORDER only, recorded target."""
+    rate = min(1.0, max(0.0, float(options.get("planning_teacher_rate", 0.0))))
+    if rate <= 0 or rng.random() >= rate:
+        return {}, {}
+    house = config.houses[rng.randrange(len(config.houses))]
+    from agot.agents.human_prior import HumanPriorPolicy
+
+    policy = HumanPriorPolicy(_human_prior(), rng.randrange(1 << 30))
+    return {house: policy}, {house: ["place_order"]}
+
+
 def _play_chunk(configs: list[GameConfig], options: dict) -> list[GameRecord]:
     evaluator = _WORKER["evaluator"]
     batch = options["batch_games"]
+    teacher_rate = options.get("planning_teacher_rate", 0.0)
     records: list[GameRecord] = []
     for start in range(0, len(configs), batch):
         chunk = configs[start : start + batch]
         opponents = None
-        if options["opponent_rate"] > 0:
-            # Seed the scripted-seat draw from the game, not the worker: with
-            # one shared stream every worker scripted the same seats in the
-            # same pattern, which correlated the data across processes.
-            opponents = [
-                _scripted_seats(
-                    config,
-                    options,
-                    random.Random(
-                        config.seed
-                        if config.seed is not None
-                        else options["seed"] + start + offset
-                    ),
+        scripted_kinds = None
+        record_scripted = [] if teacher_rate > 0 else None
+        if options["opponent_rate"] > 0 or teacher_rate > 0:
+            # Seed each draw from the game, not the worker: with one shared
+            # stream every worker scripted the same seats in the same pattern,
+            # which correlated the data across processes. The teacher gets its
+            # own stream so its rate does not depend on the opponent mix.
+            opponents = []
+            scripted_kinds = []
+            for offset, config in enumerate(chunk):
+                seed = (
+                    config.seed
+                    if config.seed is not None
+                    else options["seed"] + start + offset
                 )
-                for offset, config in enumerate(chunk)
-            ]
+                seats = (
+                    _scripted_seats(config, options, random.Random(seed))
+                    if options["opponent_rate"] > 0
+                    else {}
+                )
+                teacher, kinds = _planning_teacher_seats(
+                    config, options, random.Random(seed + 0x5EED)
+                )
+                seats.update(teacher)
+                opponents.append(seats)
+                scripted_kinds.append(kinds)
+                if record_scripted is not None:
+                    record_scripted.append(list(teacher))
         records.extend(
             batched_self_play(
                 evaluator,
@@ -183,6 +216,8 @@ def _play_chunk(configs: list[GameConfig], options: dict) -> list[GameRecord]:
                 temperature_schedule=options["temperature_schedule"],
                 seed=options["seed"] + start,
                 opponents=opponents,
+                record_scripted=record_scripted,
+                scripted_kinds=scripted_kinds,
                 batch_games=batch,
                 phase_budgets=options["phase_budgets"],
                 leaf_backend=options.get("leaf_backend", "torch"),

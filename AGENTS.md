@@ -5,16 +5,18 @@ rules engine, search and encoder (`rust/`) behind a thin Python facade, an optio
 scorer network (`nn/`) and the self-play training loop (`training/`). Everything is driven by
 the `agot` CLI.
 
-**Current direction (2026-11-22):** the next Colab run is **`run8`** (checkpoints under
-`/content/drive/MyDrive/agot/run8`), warm-started from run7's finished weights (run7: a
-fresh 500-iteration run, int8 leaves). The notebook launches `--simulations 128
---determinizations 1 --phase-budgets default --leaf-backend onnx-fp32 --games 64
---batch-games 16 --buffer 80000 --gate-games 120 --gate-mode deferred`: training moved to
-fp32 leaves because with the leaf cache and the compact graph they cost about what int8
-does and never move a leaf value. The single PIMC world is exact (the two determinizations
-encode bit-identically) and the phase caps cut scored rows by ~40%. This PC remains the
+**Current direction (2026-12-02):** the next Colab run is **`run9`** (checkpoints under
+`/content/drive/MyDrive/agot/run9`), warm-started from run7's finished weights. It keeps
+the run8 recipe (`--simulations 128 --determinizations 1 --phase-budgets default
+--leaf-backend onnx-fp32 --games 64 --batch-games 16 --buffer 80000 --opponent-rate 0.2
+--gate-games 120 --gate-mode deferred`) and adds `--planning-teacher-rate 0.5`: for half
+the games one seat's PLACE_ORDER decisions come from the packaged human prior and are
+recorded as targets, while every other decision of that seat is searched. Run8 was never
+launched (there is no `run8/` on Drive) and is superseded. The human-prior validation is
+the reason: 39.0% against five greedy seats on a fresh 600-game seed-11 block (greedy
+13.7%), and 70.0% (84/120) in a 3v3 against run7 at 128 simulations. This PC remains the
 build-and-verify machine and must not start heavy runs unless asked. run1/run2 are void,
-run3 is a pre-change baseline, run7 is the strongest existing checkpoint.
+run3 is a pre-change baseline, run7 is the last completed checkpoint.
 
 ## Commands (Windows/PowerShell — invoke the venv explicitly)
 
@@ -68,7 +70,11 @@ run3 is a pre-change baseline, run7 is the strongest existing checkpoint.
   `selfplay.batched_self_play` takes it whenever the evaluator is model-backed and the configs
   share one game configuration, recording the path in `selfplay.LAST_BACKEND`. Scripted seats
   run on the Rust driver too (one Python policy call per scripted decision, search seats stay
-  native). The reference driver remains only for hand-written evaluators and mixed configs.
+  native). `--planning-teacher-rate` scripts only one seat's PLACE_ORDER decisions with the
+  packaged human prior (`scripted_kinds`), records those decisions (`record_scripted`) and
+  searches the rest of that seat; `--opponent-rate` seats in the same game stay out of the
+  buffer. The teacher needs the Rust driver. The reference driver remains only for
+  hand-written evaluators and mixed configs.
 - Leaf inference: `--leaf-backend {auto,torch,onnx-int8,onnx-fp32}` (train/gate/evaluate/gauntlet,
   default `auto`) picks the engine that scores search leaves (`agot/nn/onnx_backend.py`).
   `auto` resolves to `onnx-fp32` everywhere (train included, since run8) when
@@ -204,6 +210,11 @@ run3 is a pre-change baseline, run7 is the strongest existing checkpoint.
   every chunk exists; patience is recomputed from `gate.log.jsonl`, where a candidate without
   a verdict is not a strike. `agot.state.pt` records `gate_mode`, and a resume refuses to
   switch modes.
+- `run9` is the first planning-teacher run: the run8 recipe warm-started from run7 plus
+  `--planning-teacher-rate 0.5` (one order-teacher seat in half the games). The teacher
+  examples are the prior's one-hot PLACE_ORDER choices; no other phase is imitated. Its
+  success criteria are the gate against run7, a 3v3 against run7 (beat the prior's 70.0%)
+  and a 3v3 against the prior (above 50%).
 - `run4` finished 60 iterations but the gate never promoted past its iteration-10 seed: the
   overall rate against it rose to 0.70 while the strict per-house rule kept rejecting. That
   evidence is why the tolerance exists; judge a checkpoint by a direct head-to-head, not by

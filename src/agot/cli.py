@@ -590,6 +590,9 @@ def _run_training(args: argparse.Namespace) -> int:
     # GPU copy. Move the shared model back before the first self-play batch.
     model.to("cpu")
 
+    if not 0.0 <= args.planning_teacher_rate <= 1.0:
+        raise SystemExit("--planning-teacher-rate must be between 0 and 1")
+
     plan = SelfPlayPlan(
         games=args.games,
         max_rounds=args.max_rounds,
@@ -600,6 +603,7 @@ def _run_training(args: argparse.Namespace) -> int:
         batch_games=args.batch_games,
         opponent_rate=args.opponent_rate,
         opponent_human_prior=args.opponent_human_prior,
+        planning_teacher_rate=args.planning_teacher_rate,
         temperature=args.temperature,
         temperature_rounds=args.temperature_rounds,
         final_temperature=args.final_temperature,
@@ -1483,6 +1487,15 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "share of the scripted seats given to the human-prior opponent "
             "(0 = all greedy; needs --opponent-rate)"
+        ),
+    )
+    train.add_argument(
+        "--planning-teacher-rate",
+        type=float,
+        default=0.0,
+        help=(
+            "chance a game gives one seat's PLACE_ORDER decisions to the "
+            "human prior and records them as targets (0 = off)"
         ),
     )
     train.add_argument(

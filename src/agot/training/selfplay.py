@@ -165,6 +165,8 @@ def batched_self_play(
     seed: int = 0,
     opponents: list[dict[str, Policy]] | None = None,
     record_opponents: bool = False,
+    record_scripted: list[list[str]] | None = None,
+    scripted_kinds: list[dict[str, tuple[str, ...]]] | None = None,
     step_limit: int = DEFAULT_STEP_LIMIT,
     batch_games: int = 4,
     dedupe_leaves: bool = True,
@@ -188,7 +190,10 @@ def batched_self_play(
     :class:`~agot.agents.base.Policy` (for example greedy). Those seats decide
     immediately and are not searched. Their decisions are recorded only when
     ``record_opponents`` is set, so a learner is not trained to imitate a
-    scripted baseline by accident.
+    scripted baseline by accident. ``record_scripted`` narrows that to named
+    houses per game, and ``scripted_kinds`` scripts only some action kinds:
+    together they let a planning teacher record PLACE_ORDER while the rest of
+    its game, and any other scripted seat, stays out of the buffer.
 
     ``determinizations > 1`` gives every seat PIMC: each decision searches one
     resampled hidden world per determinization (batched together with every
@@ -237,6 +242,8 @@ def batched_self_play(
         seed=seed,
         opponents=opponents,
         record_opponents=record_opponents,
+        record_scripted=record_scripted,
+        scripted_kinds=scripted_kinds,
         step_limit=step_limit,
         batch_games=batch_games,
         dedupe_leaves=dedupe_leaves,
@@ -250,6 +257,14 @@ def batched_self_play(
     if rust_records is not None:
         LAST_BACKEND = "rust"
         return rust_records
+    if record_scripted is not None or (
+        scripted_kinds
+        and any(any(kinds for kinds in game.values()) for game in scripted_kinds)
+    ):
+        raise RuntimeError(
+            "scripted_kinds/record_scripted (the planning teacher) need the "
+            "Rust driver; this request fell back to the Python reference driver"
+        )
     LAST_BACKEND = "python"
 
     # The reference driver is the fallback for hand-written evaluators and

@@ -363,6 +363,8 @@ def try_batched_self_play(
     seed: int = 0,
     opponents=None,
     record_opponents: bool = False,
+    record_scripted=None,
+    scripted_kinds=None,
     step_limit: int = 20_000,
     batch_games: int = 4,
     dedupe_leaves: bool = True,
@@ -378,7 +380,12 @@ def try_batched_self_play(
     Scripted opponent seats are supported too: the driver asks Python for one
     decision at a time (never one per simulation), so a scripted seat costs a
     Python policy call rather than a Python search. ``record_opponents`` decides
-    whether those decisions are imitated.
+    whether those decisions are imitated. ``record_scripted`` (per game, a list
+    of houses) restricts that recording, so a planning teacher can be recorded
+    while a fully scripted greedy seat in the same game is not. ``scripted_kinds``
+    (per game and house, e.g. ``{house: ("place_order",)}``) scripts only those
+    action kinds and leaves the rest of that seat to native search; an empty or
+    missing entry keeps the whole seat scripted.
 
     ``dedupe_leaves`` (default true) scores bit-identical leaves once per batch;
     turn it off to A/B the exactness-preserving shortcut. ``leaf_cache``
@@ -451,7 +458,19 @@ def try_batched_self_play(
         list(opponents[index] if opponents is not None else {})
         for index in range(len(configs))
     ]
-    decider = _scripted_decider(opponents, record_opponents) if any(scripted) else None
+    # `scripted_kinds` is keyed by game and house; the driver wants one list per
+    # game aligned with that game's `scripted` names. A missing house (or an
+    # empty list) keeps the whole seat scripted, as before.
+    masks: list[list[list[str]]] = []
+    for index, seats in enumerate(scripted):
+        game = (
+            scripted_kinds[index]
+            if scripted_kinds is not None and index < len(scripted_kinds)
+            else {}
+        )
+        masks.append([list(game.get(house, ())) for house in seats])
+    record_targets = record_opponents or bool(record_scripted)
+    decider = _scripted_decider(opponents, record_targets) if any(scripted) else None
     spec = {
         "games": len(configs),
         "simulations": simulations,
@@ -479,8 +498,11 @@ def try_batched_self_play(
         "houses": list(first.houses),
         "step_limit": step_limit,
         "scripted": scripted,
+        "scripted_kinds": masks,
         "record_opponents": record_opponents,
     }
+    if record_scripted is not None:
+        spec["record_scripted"] = record_scripted
     if hook is not None:
         evaluate = hook()
     else:

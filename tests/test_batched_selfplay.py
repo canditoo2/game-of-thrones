@@ -320,6 +320,71 @@ def test_parallel_self_play_with_human_prior_seats() -> None:
     assert len(records) == 2
 
 
+def test_planning_teacher_picks_one_order_teacher() -> None:
+    from agot.agents.human_prior import HumanPriorPolicy
+    from agot.training.parallel import _planning_teacher_seats
+
+    config = GameConfig()
+    seats, kinds = _planning_teacher_seats(
+        config, {"planning_teacher_rate": 1.0}, random.Random(0)
+    )
+    assert len(seats) == 1
+    (house, policy), = seats.items()
+    assert house in config.houses
+    assert isinstance(policy, HumanPriorPolicy)
+    assert kinds == {house: ["place_order"]}
+    assert _planning_teacher_seats(
+        config, {"planning_teacher_rate": 0.0}, random.Random(0)
+    ) == ({}, {})
+
+
+def test_parallel_self_play_with_planning_teacher() -> None:
+    pytest.importorskip("torch")
+    from agot.nn.model import PolicyValueNet
+    from agot.training.parallel import SelfPlayPlan, parallel_self_play
+
+    model = PolicyValueNet(hidden=16).eval()
+    plan = SelfPlayPlan(
+        games=2,
+        max_rounds=2,
+        simulations=4,
+        workers=1,
+        batch_games=2,
+        planning_teacher_rate=1.0,
+        seed=0,
+    )
+    records = parallel_self_play(model, plan)
+    assert len(records) == 2
+    assert all(record.examples for record in records)
+
+
+def test_opponent_mix_and_teacher_can_share_a_plan() -> None:
+    pytest.importorskip("torch")
+    from agot.nn.model import PolicyValueNet
+    from agot.training.parallel import SelfPlayPlan, parallel_self_play
+
+    model = PolicyValueNet(hidden=16).eval()
+    plan = SelfPlayPlan(
+        games=2,
+        max_rounds=2,
+        simulations=4,
+        workers=1,
+        batch_games=2,
+        opponent_rate=1.0,
+        opponent_human_prior=0.5,
+        planning_teacher_rate=1.0,
+        seed=0,
+    )
+    records = parallel_self_play(model, plan)
+    assert len(records) == 2
+    # Every scripted seat is greedy except the teacher; only the teacher's own
+    # decisions reach the buffer (one player per record).
+    assert all(
+        len({example.player for example in record.examples}) == 1
+        for record in records
+    )
+
+
 def test_worker_count_respects_the_plan_and_the_machine() -> None:
     from agot.training.parallel import SelfPlayPlan, worker_count
 

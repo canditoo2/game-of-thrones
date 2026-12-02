@@ -522,6 +522,16 @@ fn array2(py: Python<'_>, rows: usize, cols: usize, flat: Vec<f32>) -> PyResult<
 /// and it returns `(action_index, target | None)`, where `target` is only
 /// required when `spec["record_opponents"]` is true. Search seats remain fully
 /// native; only the scripted seat's own decisions cross the boundary.
+/// `spec["record_scripted"]` restricts recording to named houses per game, so
+/// a planning teacher can be recorded while a fully scripted greedy seat in the
+/// same game is not.
+///
+/// `spec["scripted_kinds"]` narrows that to some action kinds: it is one list
+/// per game, aligned with that game's `scripted` houses, and a non-empty entry
+/// sends only decisions that offer one of those kinds to Python. The seat is
+/// searched natively for every other decision, which is how a planning teacher
+/// scripts `place_order` and leaves the rest of the game to MCTS. An empty or
+/// missing entry keeps the whole seat scripted.
 ///
 /// Rule options travel in the spec: `deferred_battles`, `sequential_westeros`,
 /// `doran_choice`, `wildling_tie_choice` and `choice_choices`. Each defaults to
@@ -639,6 +649,12 @@ pub fn selfplay<'py>(
         scripted_houses.push(houses);
     }
     let record_opponents: bool = spec_or(spec, "record_opponents", false)?;
+    // Per-game houses whose scripted decisions are recorded. Empty falls back
+    // to `record_opponents` (all scripted seats), the historical behaviour.
+    let record_scripted: Vec<Vec<String>> = spec_or(spec, "record_scripted", Vec::new())?;
+    // Per-game, per-scripted-house action-kind masks, aligned with `scripted`.
+    // A missing or empty mask scripts the whole seat (the historical behaviour).
+    let scripted_kinds: Vec<Vec<Vec<String>>> = spec_or(spec, "scripted_kinds", Vec::new())?;
 
     let schedule: Vec<(u8, f64)> = vec![
         (temperature_rounds, temperature),
@@ -751,11 +767,25 @@ pub fn selfplay<'py>(
                         break;
                     };
                     let global = start + slot;
-                    let is_scripted = scripted_houses
+                    let scripted_pos = scripted_houses
                         .get(global)
-                        .map(|houses| houses.contains(&house))
-                        .unwrap_or(false);
-                    if !is_scripted {
+                        .and_then(|houses| houses.iter().position(|candidate| *candidate == house));
+                    let actions = states[slot].legal_actions();
+                    let scripted_here = match scripted_pos {
+                        Some(position) => {
+                            let kinds = scripted_kinds
+                                .get(global)
+                                .and_then(|game| game.get(position));
+                            match kinds {
+                                Some(kinds) if !kinds.is_empty() => actions.iter().any(|action| {
+                                    kinds.iter().any(|kind| kind == action.kind.as_str())
+                                }),
+                                _ => true,
+                            }
+                        }
+                        None => false,
+                    };
+                    if !scripted_here {
                         let roots = searchers[slot].open_search_worlds(&states[slot]);
                         if roots.is_empty() {
                             // Nothing to search: the position can never move
@@ -784,17 +814,28 @@ pub fn selfplay<'py>(
                     let reply = decider.call1(py, (global, house.name(), view))?;
                     let (index, target): (usize, Option<Vec<f32>>) = reply.extract(py)?;
                     stats.time_scripted += scripted_started.elapsed();
-                    let actions = states[slot].legal_actions();
                     if index >= actions.len() {
                         return Err(PyValueError::new_err(format!(
                             "scripted policy chose action {index} of {}",
                             actions.len()
                         )));
                     }
-                    if record_opponents {
+                    let record_this = if record_scripted.is_empty() {
+                        record_opponents
+                    } else {
+                        record_scripted
+                            .get(global)
+                            .map(|houses| {
+                                houses
+                                    .iter()
+                                    .any(|name| name.as_str() == house.name())
+                            })
+                            .unwrap_or(false)
+                    };
+                    if record_this {
                         let target = target.ok_or_else(|| {
                             PyValueError::new_err(
-                                "record_opponents needs the scripted policy's target",
+                                "recording a scripted seat needs the scripted policy's target",
                             )
                         })?;
                         if target.len() != actions.len() {

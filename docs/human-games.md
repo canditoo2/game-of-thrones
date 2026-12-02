@@ -291,12 +291,40 @@ the natural use is a **phase-limited planning teacher** in run9 — record
 PLACE_ORDER decisions from the prior, leave every other phase to search. It is
 still not a full-game BC teacher.
 
+### Planning teacher (run9)
+
+The teacher lives in the Rust driver. `--planning-teacher-rate` picks that
+fraction of games and gives one seat's PLACE_ORDER decisions to the packaged
+prior; the driver sends only those decisions across the Python boundary
+(`scripted_kinds`) and searches every other decision of that seat natively.
+Those order decisions are recorded with the prior's one-hot target and the
+game outcome; `record_scripted` names that seat, so the fully scripted greedy
+seats of the `--opponent-rate` mix are not imitated. The two options can share
+a run.
+
+Run9 is the first run with it: run8's recipe (128 simulations, one
+determinization, phase budgets, 64 games, fp32 leaves, 80k buffer) warm-started
+from run7, plus `--planning-teacher-rate 0.5`. Half the games carry one teacher
+seat; its order rows are roughly 1.5-2% of the buffer. The teacher is
+phase-limited by construction — there is no full-game behaviour cloning.
+
+Success criteria, in order:
+
+1. the gate against run7 (the seeded `agot-best.pt`) climbs above 50%;
+2. a 3v3 of run9-best against run7 beats the prior's 70.0%;
+3. a 3v3 of run9-best against the prior itself is above 50%.
+
+The 1v5-greedy gauntlet stays a directional check (the prior's baseline is
+39.0%); the 3v3 blocks are the comparison.
+
 It is a **style prior**, not a clone: the frequencies are marginal, because the
 log has no intermediate board states. Use it as a varied curriculum opponent
 (at a low seat rate) and as a calibration cross-check, not as the main teacher.
 Training mixes it into the scripted seats with `--opponent-rate 0.15
 --opponent-human-prior 0.333` (15% of seats scripted, 2:1 greedy:human-prior);
-both flags default off, so existing runs and recipes are unchanged.
+both flags default off, so existing runs and recipes are unchanged. The
+phase-limited teacher above (`--planning-teacher-rate`) is the stronger use and
+the one run9 takes.
 The next data lever is the remaining action tables (muster by port/fortification,
 House cards, bids) and the smoothing/previous-order state; the next policy
 lever is the mixture blend and the per-region planning normalisation.
