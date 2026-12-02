@@ -5,18 +5,22 @@ rules engine, search and encoder (`rust/`) behind a thin Python facade, an optio
 scorer network (`nn/`) and the self-play training loop (`training/`). Everything is driven by
 the `agot` CLI.
 
-**Current direction (2026-12-02):** the next Colab run is **`run9`** (checkpoints under
+**Current direction (2026-12-02):** **`run9` is running** on Colab (checkpoints under
 `/content/drive/MyDrive/agot/run9`), warm-started from run7's finished weights. It keeps
 the run8 recipe (`--simulations 128 --determinizations 1 --phase-budgets default
 --leaf-backend onnx-fp32 --games 64 --batch-games 16 --buffer 80000 --opponent-rate 0.2
 --gate-games 120 --gate-mode deferred`) and adds `--planning-teacher-rate 0.5`: for half
 the games one seat's PLACE_ORDER decisions come from the packaged human prior and are
-recorded as targets, while every other decision of that seat is searched. Run8 was never
-launched (there is no `run8/` on Drive) and is superseded. The human-prior validation is
-the reason: 39.0% against five greedy seats on a fresh 600-game seed-11 block (greedy
-13.7%), and 70.0% (84/120) in a 3v3 against run7 at 128 simulations. This PC remains the
-build-and-verify machine and must not start heavy runs unless asked. run1/run2 are void,
-run3 is a pre-change baseline, run7 is the last completed checkpoint.
+recorded as targets, while every other decision of that seat is searched. The first
+iterations take ~2.1 min each (64 games, 2 workers); the log shows `leaf_backend:
+onnx-fp32` and the compact graph. The gate is deferred: candidates queue every 25
+iterations and `agot gate` must be run separately, so `agot-best.pt` stays run7 until a
+verdict. Run8 was never launched (there is no `run8/` on Drive) and is superseded. The
+human-prior validation is the reason: 39.0% against five greedy seats on a fresh
+600-game seed-11 block (greedy 13.7%), and 70.0% (84/120) in a 3v3 against run7 at 128
+simulations. This PC remains the build-and-verify machine and must not start heavy runs
+unless asked. run1/run2 are void, run3 is a pre-change baseline, run7 is the last
+completed checkpoint before run9.
 
 ## Commands (Windows/PowerShell — invoke the venv explicitly)
 
@@ -212,9 +216,10 @@ run3 is a pre-change baseline, run7 is the last completed checkpoint.
   switch modes.
 - `run9` is the first planning-teacher run: the run8 recipe warm-started from run7 plus
   `--planning-teacher-rate 0.5` (one order-teacher seat in half the games). The teacher
-  examples are the prior's one-hot PLACE_ORDER choices; no other phase is imitated. Its
-  success criteria are the gate against run7, a 3v3 against run7 (beat the prior's 70.0%)
-  and a 3v3 against the prior (above 50%).
+  examples are the prior's one-hot PLACE_ORDER choices; no other phase is imitated. It
+  was launched on 2026-12-02 and runs at ~2.1 min/iteration on a 2-vCPU Colab runtime.
+  Its success criteria are the gate against run7, a 3v3 against run7 (beat the prior's
+  70.0%) and a 3v3 against the prior (above 50%).
 - `run4` finished 60 iterations but the gate never promoted past its iteration-10 seed: the
   overall rate against it rose to 0.70 while the strict per-house rule kept rejecting. That
   evidence is why the tolerance exists; judge a checkpoint by a direct head-to-head, not by
