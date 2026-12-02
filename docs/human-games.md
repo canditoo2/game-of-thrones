@@ -308,7 +308,10 @@ from run7, plus `--planning-teacher-rate 0.5`. Half the games carry one teacher
 seat; its order rows are roughly 1.5-2% of the buffer. The teacher is
 phase-limited by construction — there is no full-game behaviour cloning. Run9
 was launched on 2026-12-02 and runs at ~2.1 min/iteration on a 2-vCPU runtime;
-the log shows the fp32 backend and the compact graph active.
+the log shows the fp32 backend and the compact graph active. A kernel restart
+killed the launch-cell child at iteration 9; the run resumed from the saved
+state and replay and was relaunched detached (output in `run9/train.out`), so a
+kernel restart no longer stops it.
 
 Success criteria, in order:
 

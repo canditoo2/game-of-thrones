@@ -13,9 +13,12 @@ the run8 recipe (`--simulations 128 --determinizations 1 --phase-budgets default
 the games one seat's PLACE_ORDER decisions come from the packaged human prior and are
 recorded as targets, while every other decision of that seat is searched. The first
 iterations take ~2.1 min each (64 games, 2 workers); the log shows `leaf_backend:
-onnx-fp32` and the compact graph. The gate is deferred: candidates queue every 25
-iterations and `agot gate` must be run separately, so `agot-best.pt` stays run7 until a
-verdict. Run8 was never launched (there is no `run8/` on Drive) and is superseded. The
+onnx-fp32` and the compact graph. A Colab kernel restart on 2026-12-02 killed the
+launch-cell child at iteration 9; the run resumed from the saved state (9) and
+75,721-example replay and was relaunched **detached** from the Colab terminal
+(`start_new_session`, output in `run9/train.out`), so a kernel restart no longer kills
+it. The gate is deferred: candidates queue every 25 iterations and `agot gate` must be
+run separately, so `agot-best.pt` stays run7 until a verdict. Run8 was never launched (there is no `run8/` on Drive) and is superseded. The
 human-prior validation is the reason: 39.0% against five greedy seats on a fresh
 600-game seed-11 block (greedy 13.7%), and 70.0% (84/120) in a 3v3 against run7 at 128
 simulations. This PC remains the build-and-verify machine and must not start heavy runs
@@ -218,8 +221,10 @@ completed checkpoint before run9.
   `--planning-teacher-rate 0.5` (one order-teacher seat in half the games). The teacher
   examples are the prior's one-hot PLACE_ORDER choices; no other phase is imitated. It
   was launched on 2026-12-02 and runs at ~2.1 min/iteration on a 2-vCPU Colab runtime.
-  Its success criteria are the gate against run7, a 3v3 against run7 (beat the prior's
-  70.0%) and a 3v3 against the prior (above 50%).
+  After a kernel restart it was relaunched detached; monitor `run9/train.out` (the
+  notebook launch cell no longer supervises it). Its success criteria are the gate
+  against run7, a 3v3 against run7 (beat the prior's 70.0%) and a 3v3 against the
+  prior (above 50%).
 - `run4` finished 60 iterations but the gate never promoted past its iteration-10 seed: the
   overall rate against it rose to 0.70 while the strict per-house rule kept rejecting. That
   evidence is why the tolerance exists; judge a checkpoint by a direct head-to-head, not by
