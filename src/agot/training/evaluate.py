@@ -790,6 +790,7 @@ def evaluate_net_vs_field(
         "wildling_tie_choice": base.wildling_tie_choice,
         "bid_tie_choice": base.bid_tie_choice,
         "choice_choices": base.choice_choices,
+        "lannister_port_ship": base.lannister_port_ship,
         "houses": list(houses),
         "step_limit": step_limit,
         "scripted": scripted,

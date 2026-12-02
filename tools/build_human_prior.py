@@ -53,6 +53,26 @@ UNIT_NAMES = {
     "siege": "siege",
 }
 
+#: The site logs the raided order as an integer; it maps onto the same order
+#: families as the reveal (the two one-strength tokens share a family).
+RAID_FAMILIES = {
+    1: "march_minus",
+    2: "march",
+    3: "march_plus",
+    4: "defend_1",
+    5: "defend_1",
+    6: "defend_2",
+    7: "support",
+    8: "support",
+    9: "support_plus",
+    10: "consolidate",
+    11: "consolidate",
+    12: "consolidate_star",
+    13: "raid",
+    14: "raid",
+    15: "raid_star",
+}
+
 
 def read_lines(path: Path):
     with gzip.open(path, "rt", encoding="utf-8") as handle:
@@ -91,14 +111,25 @@ def build(games_path: Path) -> dict:
     actions_context: dict = {}
     actions_by_round: dict = {}
     actions_by_house: dict = {}
+    actions_global: dict = {}
     games = reveals = full_reveals = 0
+    context_marches = context_raids = context_raids_enum = context_skipped = 0
+    vassal_games = 0
 
     for game in read_lines(games_path):
         logs = (game.get("childGameState") or {}).get("gameLogManager", {}).get("logs") or []
         if not logs:
             continue
         games += 1
+        if any(
+            (entry.get("data") or {}).get("type") == "planning-phase-began"
+            and (entry.get("data") or {}).get("forVassals")
+            for entry in logs
+        ):
+            vassal_games += 1
+            continue
         turn = 1
+        revealed_turn: int | None = None
         current_orders: dict[str, str] = {}
         for entry in logs:
             data = entry.get("data") or {}
@@ -135,6 +166,7 @@ def build(games_path: Path) -> dict:
                     bump(orders_by_round, game_round, name)
                     bump(orders_by_house, house, name)
                     orders_global[name] += 1
+                revealed_turn = turn
                 continue
             house = data.get("house") or data.get("raider") or data.get("attacker")
             if not house:
@@ -148,8 +180,13 @@ def build(games_path: Path) -> dict:
                         bump(actions, "march", house, game_round, key)
                         bump(actions_by_round, "march", game_round, key)
                         bump(actions_by_house, "march", house, key)
-                        family = current_orders.get(target, "none")
-                        bump(actions_context, "march", house, game_round, f"{key}|{family}")
+                        bump(actions_global, "march", key)
+                        if revealed_turn == turn:
+                            family = current_orders.get(target, "none")
+                            bump(actions_context, "march", house, game_round, f"{key}|{family}")
+                            context_marches += 1
+                        else:
+                            context_skipped += 1
             elif kind == "raid-done":
                 origin = translate_region(data.get("raiderRegion"))
                 target = translate_region(data.get("raidedRegion"))
@@ -158,14 +195,30 @@ def build(games_path: Path) -> dict:
                     bump(actions, "raid", house, game_round, key)
                     bump(actions_by_round, "raid", game_round, key)
                     bump(actions_by_house, "raid", house, key)
-                    family = current_orders.get(target, "none")
-                    bump(actions_context, "raid", house, game_round, f"{key}|{family}")
+                    bump(actions_global, "raid", key)
+                    if revealed_turn == turn:
+                        family = current_orders.get(target, "none")
+                    else:
+                        # Without a reveal the log still records the raided
+                        # order as an enum; use it instead of a false "none".
+                        code = data.get("orderRaided")
+                        if isinstance(code, str) and code.isdigit():
+                            code = int(code)
+                        family = RAID_FAMILIES.get(code) if isinstance(code, int) else None
+                    if family is not None:
+                        bump(actions_context, "raid", house, game_round, f"{key}|{family}")
+                        context_raids += 1
+                        if revealed_turn != turn:
+                            context_raids_enum += 1
+                    else:
+                        context_skipped += 1
             elif kind == "consolidate-power-order-resolved":
                 region = translate_region(data.get("region"))
                 if region:
                     bump(actions, "consolidate", house, game_round, region)
                     bump(actions_by_round, "consolidate", game_round, region)
                     bump(actions_by_house, "consolidate", house, region)
+                    bump(actions_global, "consolidate", region)
             elif kind == "player-mustered":
                 for region, entries in data.get("musterings") or []:
                     region = translate_region(region)
@@ -173,9 +226,13 @@ def build(games_path: Path) -> dict:
                         unit = UNIT_NAMES.get(spec.get("to"))
                         if region and unit:
                             key = f"{region}>{unit}"
-                            bump(actions, "muster", house, game_round, key)
-                            bump(actions_by_round, "muster", game_round, key)
-                            bump(actions_by_house, "muster", house, key)
+                            # An upgrade (``from`` set) is a different decision
+                            # from a new unit; keep the tables apart.
+                            table = "upgrade" if spec.get("from") else "muster"
+                            bump(actions, table, house, game_round, key)
+                            bump(actions_by_round, table, game_round, key)
+                            bump(actions_by_house, table, house, key)
+                            bump(actions_global, table, key)
 
     return {
         "version": 1,
@@ -183,6 +240,11 @@ def build(games_path: Path) -> dict:
             "games": games,
             "reveals": reveals,
             "full_reveals": full_reveals,
+            "context_marches": context_marches,
+            "context_raids": context_raids,
+            "context_raids_enum": context_raids_enum,
+            "context_skipped": context_skipped,
+            "vassal_games": vassal_games,
         },
         "orders": orders,
         "orders_by_round": orders_by_round,
@@ -192,6 +254,7 @@ def build(games_path: Path) -> dict:
         "actions_context": actions_context,
         "actions_by_round": actions_by_round,
         "actions_by_house": actions_by_house,
+        "actions_global": actions_global,
     }
 
 

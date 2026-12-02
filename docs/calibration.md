@@ -57,19 +57,26 @@ fortress → castle transition is modelled anywhere.
 | stronghold_capture (Oldtown, M2) | **+14.4 pp** | [+11.8, +17.0] | 1.01 |
 | stronghold − castle, paired | **−1.75 pp** | [−4.5, +1.0] | p = 0.23 |
 
-The placebo is exactly 0 and the pairing check passed. The castle capture lands
-on the rules' 1/7 (14.3 pp), which validates the design.
+The placebo is exactly 0 and the pairing check passed. The castle capture is
+**consistent with** the rules' 1/7 (14.3 pp) — a sanity check, not a validation
+of the design; the victory-unit ratio is a linearisation, not a causal
+conversion.
 
 The surprise is the stronghold: at capture it is **not** worth more than a
-castle. The extra mustering point and the stronghold tiebreak are not converted
-by the greedy policy in a remote neutral region — the point is often wasted,
-and the tiebreak is a small end-game effect. By house the difference has no
-consistent sign (only Tyrell's interval excludes zero, at −7.2 pp, one of six
-comparisons).
+castle. This is a **null result**, not equivalence: the paired CI [−4.5, +1.0]
+excludes a premium larger than about 1 pp, it does not prove the premium is
+zero. The two regions are neutral, iconless and ungarrisoned, but they sit in
+different positions with different adjacency, so the class contrast is
+confounded with the site; a region-swap (castle at Oldtown, stronghold at
+Crackclaw) would separate the two. The extra mustering point and the stronghold
+tiebreak are not converted by the greedy policy in a remote neutral region.
+By house the difference has no consistent sign: Tyrell is the only Wald interval
+that excludes zero (−7.2 pp), but its exact McNemar p is 0.058 and Holm over six
+houses leaves it at 0.35, so it is not significant.
 
 The earlier `calibration-ship` `castle` condition (home stronghold → castle,
-−11.5 pp) measured something else: the **home** stronghold's mustering, used
-every game, not a generic stronghold's class. It must not be used as a
+−11.5 pp) measured a **bundle** — the home's mustering, its class and the
+stronghold tiebreak — not a generic stronghold's class. It must not be used as a
 per-region stronghold premium. For the per-square table, a fortification is
 worth about 1/7 regardless of class; the mustering value is position-dependent
 and needs its own measurement if it is to be priced.
@@ -128,10 +135,13 @@ breakdown.
 - **Placebo**: an identical data copy must give exactly 0, otherwise the engine
   or the loop is not deterministic.
 - **Positive control**: taking the neutral castle should land near +14.3 pp. If
-  it is near 0 the perturbation is not reaching the rules. The stronghold
-  capture should sit above it; the **difference between the two captures** is
-  the clean stronghold premium, because the regions are otherwise identical and
-  the action is the same.
+  it is near 0 the perturbation is not reaching the rules. This is a sanity
+  check, not a validation of the design.
+- **Stronghold contrast**: the stronghold capture did **not** sit above the
+  castle in this run; the paired difference is the estimate, but the two regions
+  differ in position/adjacency, so the class contrast is confounded with the
+  site. A region-swap (castle at Oldtown, stronghold at Crackclaw) is the clean
+  follow-up.
 
 ## Known limits
 

@@ -192,14 +192,16 @@ states, which means replaying Swords and Ravens' open-source engine.
 ## Human-prior opponent
 
 `tools/build_human_prior.py` turns the archive into frequency tables:
-`checkpoints/human-games/human_prior.json` (1.1 MB; **62,962** order
-observations from all 1,692 reveals — 1,315 full, including the 2022
-board-only logs — and **141,380** public-action observations from all 740
-games). The same file ships as `src/agot/data/human_prior.json`, so
-`human-prior` works out of the box; regenerate it from a newer archive with the
-tool. Orders are keyed by house, round and region; marches and raids by house,
-round and region/target, additionally conditioned on the target's revealed
-order family; consolidates and musters by house, round and region/target.
+`checkpoints/human-games/human_prior.json` (1.1 MB; **62,026** order
+observations from 1,666 reveals — 1,289 full, including the 2022 board-only
+logs — and **137,966** public-action observations from 740 games; 15 vassal
+games are excluded). The same file ships as `src/agot/data/human_prior.json`,
+so `human-prior` works out of the box; regenerate it from a newer archive with
+the tool. Orders are keyed by house, round and region; marches and raids by
+house, round and region/target, additionally conditioned on the target's
+revealed order family (raids without a reveal use the logged `orderRaided`
+enum); consolidates and new units by house, round and region/target; upgrades
+have their own table.
 
 `agot/agents/human_prior.py` implements `human-prior[:<json>]`: the greedy
 score is z-normalised, the prior is normalised over the legal actions and
@@ -232,6 +234,24 @@ The historical "23.3% greedy baseline" is **n=60** and not a valid comparison;
 the paired 300-game greedy run is 14.3%. The 1v5-greedy field is a directional
 screen, not a strength metric: the decisive test is a 3v3 paired match against
 run7 (`evaluate_models_match`), which is also what the run8 gate uses.
+
+The 25.7% row predates the conditioned march/raid tables, the vassal filter, the
+muster/upgrade split and the key-level confidence, so those changes are still
+unmeasured. The five versions were also selected on the **same** seed-7 block:
+25.7 is the maximum of that selection, not an unbiased strength estimate. The
+step from 20.3 to 25.7 (the 2022 reveals) is +5.4 pp with p≈0.13 unpaired and is
+not established. A fresh, pre-registered block of 600–1,000 paired games is the
+next measurement. The per-seat split (50 games per house) is consistent with
+noise (χ²=5.96, df=5, p=0.31), so do not cite a house result.
+
+The 2022 board-only reveals are about 22% of the order observations and predate
+the Lannister port Ship; they are a different meta. The book cells are unchanged
+by them, but a sensitivity run with and without 2022 is overdue.
+
+The honest claim today is: on 300 games with seed 7 and a fixed 5×greedy field,
+the final version wins 25.7% (95% CI 21.1–30.9) against 14.3% (10.8–18.8) for
+the greedy candidate on the same block — a promising screen on one field and
+one seed block, not a general strength measure.
 
 It is a **style prior**, not a clone: the frequencies are marginal, because the
 log has no intermediate board states. Use it as a varied curriculum opponent

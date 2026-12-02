@@ -58,6 +58,7 @@ class HumanPrior:
         self.actions_context = payload.get("actions_context", {})
         self.actions_by_round = payload.get("actions_by_round", {})
         self.actions_by_house = payload.get("actions_by_house", {})
+        self.actions_global = payload.get("actions_global", {})
 
     @classmethod
     def load(cls, path: str | Path) -> HumanPrior:
@@ -68,7 +69,7 @@ class HumanPrior:
         """The prior shipped in ``agot/data`` (derived from the local archive)."""
         from importlib import resources
 
-        path = resources.files("agot.data") / "human_prior.json"
+        path = resources.files("agot") / "data" / "human_prior.json"
         return cls(json.loads(path.read_text(encoding="utf-8")))
 
     def order_prior(self, house: str, round_number: int, region: str, key: str) -> float:
@@ -121,9 +122,15 @@ class HumanPrior:
         cell = self.actions.get(kind, {}).get(house, {}).get(str(round_number), {})
         return sum(cell.values())
 
-    def action_context_count(self, kind: str, house: str, round_number: int) -> int:
+    def action_key_count(self, kind: str, house: str, round_number: int, key: str) -> int:
+        cell = self.actions.get(kind, {}).get(house, {}).get(str(round_number), {})
+        return int(cell.get(key, 0))
+
+    def action_context_key_count(
+        self, kind: str, house: str, round_number: int, key: str
+    ) -> int:
         cell = self.actions_context.get(kind, {}).get(house, {}).get(str(round_number), {})
-        return sum(cell.values())
+        return int(cell.get(key, 0))
 
     def action_context_prior(
         self, kind: str, house: str, round_number: int, key: str
@@ -140,14 +147,17 @@ class HumanPrior:
 
     def action_prior(self, kind: str, house: str, round_number: int, key: str) -> float:
         house_round = self.actions.get(kind, {}).get(house, {}).get(str(round_number), {})
-        if house_round:
+        if key in house_round:
             return _ratio(house_round, key)
         house_counts = self.actions_by_house.get(kind, {}).get(house, {})
-        if house_counts:
+        if key in house_counts:
             return _ratio(house_counts, key)
         round_counts = self.actions_by_round.get(kind, {}).get(str(round_number), {})
-        if round_counts:
+        if key in round_counts:
             return _ratio(round_counts, key)
+        global_counts = self.actions_global.get(kind, {})
+        if key in global_counts:
+            return _ratio(global_counts, key)
         return 0.0
 
 
@@ -183,6 +193,11 @@ class HumanPriorPolicy(GreedyPolicy):
     #: mostly noise.
     TOP_K = 4
 
+    #: A conditioned march/raid key needs this many observations before it
+    #: overrides the marginal table; otherwise a singleton context would get
+    #: full weight.
+    CONTEXT_MIN_COUNT = 10
+
     def __init__(
         self,
         prior: HumanPrior,
@@ -199,7 +214,9 @@ class HumanPriorPolicy(GreedyPolicy):
     def _temperature_for(self, actions: list[Action]) -> float:
         if self.temperature is not None:
             return self.temperature
-        kinds = {action.kind for action in actions}
+        # Every order decision carries a PASS alternative; it must not make the
+        # decision look mixed and silently disable the per-kind temperature.
+        kinds = {action.kind for action in actions if action.kind is not ActionKind.PASS}
         if len(kinds) != 1:
             return 0.0
         return self.TEMPERATURES.get(next(iter(kinds)), 0.0)
@@ -219,31 +236,44 @@ class HumanPriorPolicy(GreedyPolicy):
         if kind is ActionKind.PLACE_ORDER and action.region and action.order:
             book = self.prior.order_book(house, round_number, action.region)
             if book is not None:
-                return 1.0 if canonical_order(action.order) == book else 0.0
+                if canonical_order(action.order) == book:
+                    return 1.0
+                # The book's top order may be illegal (a starred token already
+                # used); keep the marginal signal instead of zeroing the rest.
+                return self.prior.order_prior(
+                    house, round_number, action.region, action.order
+                )
             return self.prior.order_prior(house, round_number, action.region, action.order)
         if kind is ActionKind.MARCH and action.region and action.target:
             base = f"{action.region}>{action.target}"
             family = self._target_family(game, action.target)
-            context = self.prior.action_context_prior(
-                "march", house, round_number, f"{base}|{family}"
+            context_key = f"{base}|{family}"
+            context_count = self.prior.action_context_key_count(
+                "march", house, round_number, context_key
             )
-            if context is not None:
-                return context
+            if context_count >= self.CONTEXT_MIN_COUNT:
+                return self.prior.action_context_prior(
+                    "march", house, round_number, context_key
+                )
             return self.prior.action_prior("march", house, round_number, base)
         if kind is ActionKind.RESOLVE_RAID and action.region:
             base = f"{action.region}>{action.target or ''}"
             family = self._target_family(game, action.target)
-            context = self.prior.action_context_prior(
-                "raid", house, round_number, f"{base}|{family}"
+            context_key = f"{base}|{family}"
+            context_count = self.prior.action_context_key_count(
+                "raid", house, round_number, context_key
             )
-            if context is not None:
-                return context
+            if context_count >= self.CONTEXT_MIN_COUNT:
+                return self.prior.action_context_prior(
+                    "raid", house, round_number, context_key
+                )
             return self.prior.action_prior("raid", house, round_number, base)
         if kind is ActionKind.RESOLVE_CONSOLIDATE and action.region:
             return self.prior.action_prior("consolidate", house, round_number, action.region)
         if kind in (ActionKind.MUSTER, ActionKind.UPGRADE) and action.region:
             key = f"{action.region}>{action.unit or ''}"
-            return self.prior.action_prior("muster", house, round_number, key)
+            table = "muster" if kind is ActionKind.MUSTER else "upgrade"
+            return self.prior.action_prior(table, house, round_number, key)
         return 0.0
 
     def _prior_count(self, game: Game, action: Action) -> int:
@@ -255,19 +285,22 @@ class HumanPriorPolicy(GreedyPolicy):
         if kind is ActionKind.MARCH:
             family = self._target_family(game, action.target)
             key = f"{action.region}>{action.target}|{family}"
-            if self.prior.action_context_prior("march", house, round_number, key) is not None:
-                return self.prior.action_context_count("march", house, round_number)
+            count = self.prior.action_context_key_count("march", house, round_number, key)
+            if count >= self.CONTEXT_MIN_COUNT:
+                return count
             return self.prior.action_count("march", house, round_number)
         if kind is ActionKind.RESOLVE_RAID:
             family = self._target_family(game, action.target)
             key = f"{action.region}>{action.target or ''}|{family}"
-            if self.prior.action_context_prior("raid", house, round_number, key) is not None:
-                return self.prior.action_context_count("raid", house, round_number)
+            count = self.prior.action_context_key_count("raid", house, round_number, key)
+            if count >= self.CONTEXT_MIN_COUNT:
+                return count
             return self.prior.action_count("raid", house, round_number)
         if kind is ActionKind.RESOLVE_CONSOLIDATE:
             return self.prior.action_count("consolidate", house, round_number)
         if kind in (ActionKind.MUSTER, ActionKind.UPGRADE):
-            return self.prior.action_count("muster", house, round_number)
+            table = "muster" if kind is ActionKind.MUSTER else "upgrade"
+            return self.prior.action_count(table, house, round_number)
         return 0
 
     def decide(self, game: Game) -> tuple[Action, np.ndarray]:
@@ -300,6 +333,10 @@ class HumanPriorPolicy(GreedyPolicy):
         temperature = self._temperature_for(actions)
         if temperature <= 0:
             best = int(np.argmax(combined))
+            # All-zero unscored decisions (Raven) would otherwise always pick
+            # the first legal action; sample reproducibly among the ties.
+            if combined.max() - combined.min() < 1e-9 and not np.any(weights):
+                best = int(self.rng.choice(len(actions)))
         else:
             shifted = combined / temperature
             shifted -= shifted.max()

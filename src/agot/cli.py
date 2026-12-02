@@ -89,7 +89,10 @@ def _policy_factory(name: str, **options):
         path = name.partition(":")[2] or options.get("human_prior")
         from agot.agents.human_prior import HumanPrior, HumanPriorPolicy
 
-        prior = HumanPrior.load(path) if path else HumanPrior.load_default()
+        try:
+            prior = HumanPrior.load(path) if path else HumanPrior.load_default()
+        except (OSError, ValueError) as error:
+            raise SystemExit(str(error)) from None
         temperature = options.get("temperature")
         prior_scale = options.get("prior_scale", 1.0)
         return lambda house, seed: HumanPriorPolicy(

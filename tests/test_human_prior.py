@@ -38,8 +38,9 @@ def payload() -> dict:
             "march": {
                 "stark": {
                     "1": {
-                        "winterfell>white_harbor|support": 3,
-                        "winterfell>white_harbor|none": 1,
+                        "winterfell>white_harbor|support": 12,
+                        "winterfell>white_harbor|none": 4,
+                        "winterfell>moat_cailin|none": 3,
                     }
                 }
             }
@@ -52,7 +53,10 @@ def payload() -> dict:
 class StubGame:
     class State:
         round = 1
-        regions = {"white_harbor": type("Region", (), {"order": "support_a"})()}
+        regions = {
+            "white_harbor": type("Region", (), {"order": "support_a"})(),
+            "moat_cailin": type("Region", (), {"order": None})(),
+        }
 
     state = State()
 
@@ -92,25 +96,46 @@ def test_opening_book_needs_a_dense_cell():
 
 def test_action_context_prior():
     prior = HumanPrior(payload())
-    assert (
+    assert abs(
         prior.action_context_prior("march", "stark", 1, "winterfell>white_harbor|support")
-        == 0.75
-    )
-    assert (
+        - 12 / 19
+    ) < 1e-9
+    assert abs(
         prior.action_context_prior("march", "stark", 1, "winterfell>white_harbor|none")
-        == 0.25
-    )
+        - 4 / 19
+    ) < 1e-9
     assert prior.action_context_prior("march", "stark", 1, "nowhere>x|none") is None
-    assert prior.action_context_count("march", "stark", 1) == 4
+    assert (
+        prior.action_context_key_count("march", "stark", 1, "winterfell>white_harbor|support")
+        == 12
+    )
 
 
 def test_policy_confidence_uses_the_context_cell():
     policy = HumanPriorPolicy(HumanPrior(payload()), seed=7, temperature=0.0)
     game = StubGame()
     march = Action.march("stark", "winterfell", "white_harbor")
-    # The target has a support order, so the conditioned cell (4 observations)
-    # is the confidence denominator, not the base cell (also 4 here).
+    # The conditioned key has 12 observations, above the minimum; that, not
+    # the table total, is the confidence denominator.
+    assert policy._prior_count(game, march) == 12
+
+
+def test_context_below_min_count_falls_back_to_the_marginal():
+    policy = HumanPriorPolicy(HumanPrior(payload()), seed=7, temperature=0.0)
+    game = StubGame()
+    march = Action.march("stark", "winterfell", "moat_cailin")
+    # The context key has 3 observations (< CONTEXT_MIN_COUNT), so the marginal
+    # 1/4 of the base table is used instead of the singleton context.
+    assert policy._prior(game, march) == 0.25
     assert policy._prior_count(game, march) == 4
+
+
+def test_temperature_ignores_the_always_legal_pass():
+    from agot.engine.actions import ActionKind
+
+    policy = HumanPriorPolicy(HumanPrior(payload()), seed=1)
+    actions = [Action.pass_("stark"), Action.march("stark", "winterfell", "white_harbor")]
+    assert policy._temperature_for(actions) == policy.TEMPERATURES[ActionKind.MARCH]
 
 
 def test_policy_prior_reads_the_action_fields():
@@ -121,7 +146,7 @@ def test_policy_prior_reads_the_action_fields():
     march = Action.march("stark", "winterfell", "white_harbor")
     assert policy._prior(game, order) == 0.75
     assert policy._prior(game, defend) == 0.0
-    assert policy._prior(game, march) == 0.75
+    assert abs(policy._prior(game, march) - 12 / 19) < 1e-9
 
 
 def test_load(tmp_path):
