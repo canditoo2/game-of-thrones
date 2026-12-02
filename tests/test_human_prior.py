@@ -34,6 +34,16 @@ def payload() -> dict:
             },
             "muster": {"stark": {"1": {"winterfell>knight": 2}}},
         },
+        "actions_context": {
+            "march": {
+                "stark": {
+                    "1": {
+                        "winterfell>white_harbor|support": 3,
+                        "winterfell>white_harbor|none": 1,
+                    }
+                }
+            }
+        },
         "actions_by_round": {},
         "actions_by_house": {},
     }
@@ -42,6 +52,7 @@ def payload() -> dict:
 class StubGame:
     class State:
         round = 1
+        regions = {"white_harbor": type("Region", (), {"order": "support_a"})()}
 
     state = State()
 
@@ -77,6 +88,19 @@ def test_opening_book_needs_a_dense_cell():
     assert prior.order_book("stark", 3, "winterfell") is None
     # Too thin.
     assert prior.order_book("stark", 1, "moat_cailin") is None
+
+
+def test_action_context_prior():
+    prior = HumanPrior(payload())
+    assert (
+        prior.action_context_prior("march", "stark", 1, "winterfell>white_harbor|support")
+        == 0.75
+    )
+    assert (
+        prior.action_context_prior("march", "stark", 1, "winterfell>white_harbor|none")
+        == 0.25
+    )
+    assert prior.action_context_prior("march", "stark", 1, "nowhere>x|none") is None
 
 
 def test_policy_prior_reads_the_action_fields():

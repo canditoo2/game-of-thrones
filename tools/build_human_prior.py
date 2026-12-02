@@ -88,6 +88,7 @@ def build(games_path: Path) -> dict:
     orders_by_house: dict = {}
     orders_global: Counter = Counter()
     actions: dict = {}
+    actions_context: dict = {}
     actions_by_round: dict = {}
     actions_by_house: dict = {}
     games = reveals = full_reveals = 0
@@ -98,6 +99,7 @@ def build(games_path: Path) -> dict:
             continue
         games += 1
         turn = 1
+        current_orders: dict[str, str] = {}
         for entry in logs:
             data = entry.get("data") or {}
             kind = data.get("type")
@@ -112,6 +114,7 @@ def build(games_path: Path) -> dict:
                 reveals += 1
                 if data.get("gameSnapshot"):
                     full_reveals += 1
+                current_orders = {}
                 for region in data.get("worldState") or []:
                     order = region.get("order")
                     if isinstance(order, dict):
@@ -127,6 +130,7 @@ def build(games_path: Path) -> dict:
                     region_id = translate_region(region.get("id"))
                     if not house or not region_id:
                         continue
+                    current_orders[region_id] = name
                     bump(orders, house, game_round, region_id, name)
                     bump(orders_by_round, game_round, name)
                     bump(orders_by_house, house, name)
@@ -144,6 +148,8 @@ def build(games_path: Path) -> dict:
                         bump(actions, "march", house, game_round, key)
                         bump(actions_by_round, "march", game_round, key)
                         bump(actions_by_house, "march", house, key)
+                        family = current_orders.get(target, "none")
+                        bump(actions_context, "march", house, game_round, f"{key}|{family}")
             elif kind == "raid-done":
                 origin = translate_region(data.get("raiderRegion"))
                 target = translate_region(data.get("raidedRegion"))
@@ -152,6 +158,8 @@ def build(games_path: Path) -> dict:
                     bump(actions, "raid", house, game_round, key)
                     bump(actions_by_round, "raid", game_round, key)
                     bump(actions_by_house, "raid", house, key)
+                    family = current_orders.get(target, "none")
+                    bump(actions_context, "raid", house, game_round, f"{key}|{family}")
             elif kind == "consolidate-power-order-resolved":
                 region = translate_region(data.get("region"))
                 if region:
@@ -181,6 +189,7 @@ def build(games_path: Path) -> dict:
         "orders_by_house": orders_by_house,
         "orders_global": dict(orders_global),
         "actions": actions,
+        "actions_context": actions_context,
         "actions_by_round": actions_by_round,
         "actions_by_house": actions_by_house,
     }

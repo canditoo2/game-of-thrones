@@ -55,6 +55,7 @@ class HumanPrior:
         self.orders_by_house = payload.get("orders_by_house", {})
         self.orders_global = payload.get("orders_global", {})
         self.actions = payload.get("actions", {})
+        self.actions_context = payload.get("actions_context", {})
         self.actions_by_round = payload.get("actions_by_round", {})
         self.actions_by_house = payload.get("actions_by_house", {})
 
@@ -119,6 +120,19 @@ class HumanPrior:
     def action_count(self, kind: str, house: str, round_number: int) -> int:
         cell = self.actions.get(kind, {}).get(house, {}).get(str(round_number), {})
         return sum(cell.values())
+
+    def action_context_prior(
+        self, kind: str, house: str, round_number: int, key: str
+    ) -> float | None:
+        """The prior for a board-conditioned key, or ``None`` when unseen.
+
+        The key is ``origin>target|family`` where ``family`` is the order family
+        on the target region at the reveal (``none`` for an empty area).
+        """
+        cell = self.actions_context.get(kind, {}).get(house, {}).get(str(round_number), {})
+        if key in cell:
+            return _ratio(cell, key)
+        return None
 
     def action_prior(self, kind: str, house: str, round_number: int, key: str) -> float:
         house_round = self.actions.get(kind, {}).get(house, {}).get(str(round_number), {})
@@ -189,6 +203,11 @@ class HumanPriorPolicy(GreedyPolicy):
     def _weight_for(self, action: Action) -> float:
         return self.prior_scale * self.PRIOR_WEIGHTS.get(action.kind, 0.0)
 
+    def _target_family(self, game: Game, target: str | None) -> str:
+        region = game.state.regions.get(target) if target else None
+        order = region.order if region is not None else None
+        return canonical_order(order) or "none"
+
     def _prior(self, game: Game, action: Action) -> float:
         house = action.house or game.current_player() or ""
         round_number = int(game.state.round)
@@ -199,11 +218,23 @@ class HumanPriorPolicy(GreedyPolicy):
                 return 1.0 if canonical_order(action.order) == book else 0.0
             return self.prior.order_prior(house, round_number, action.region, action.order)
         if kind is ActionKind.MARCH and action.region and action.target:
-            key = f"{action.region}>{action.target}"
-            return self.prior.action_prior("march", house, round_number, key)
+            base = f"{action.region}>{action.target}"
+            family = self._target_family(game, action.target)
+            context = self.prior.action_context_prior(
+                "march", house, round_number, f"{base}|{family}"
+            )
+            if context is not None:
+                return context
+            return self.prior.action_prior("march", house, round_number, base)
         if kind is ActionKind.RESOLVE_RAID and action.region:
-            key = f"{action.region}>{action.target or ''}"
-            return self.prior.action_prior("raid", house, round_number, key)
+            base = f"{action.region}>{action.target or ''}"
+            family = self._target_family(game, action.target)
+            context = self.prior.action_context_prior(
+                "raid", house, round_number, f"{base}|{family}"
+            )
+            if context is not None:
+                return context
+            return self.prior.action_prior("raid", house, round_number, base)
         if kind is ActionKind.RESOLVE_CONSOLIDATE and action.region:
             return self.prior.action_prior("consolidate", house, round_number, action.region)
         if kind in (ActionKind.MUSTER, ActionKind.UPGRADE) and action.region:

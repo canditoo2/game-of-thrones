@@ -192,22 +192,25 @@ states, which means replaying Swords and Ravens' open-source engine.
 ## Human-prior opponent
 
 `tools/build_human_prior.py` turns the archive into frequency tables:
-`checkpoints/human-games/human_prior.json` (0.7 MB; **62,962** order
+`checkpoints/human-games/human_prior.json` (1.1 MB; **62,962** order
 observations from all 1,692 reveals — 1,315 full, including the 2022
 board-only logs — and **141,380** public-action observations from all 740
 games). The same file ships as `src/agot/data/human_prior.json`, so
 `human-prior` works out of the box; regenerate it from a newer archive with the
-tool. Orders are keyed by house, round and region; marches, raids, consolidates
-and musters by house, round and region/target.
+tool. Orders are keyed by house, round and region; marches and raids by house,
+round and region/target, additionally conditioned on the target's revealed
+order family; consolidates and musters by house, round and region/target.
 
 `agot/agents/human_prior.py` implements `human-prior[:<json>]`: the greedy
 score is z-normalised, the prior is normalised over the legal actions and
 z-scored, and the two are combined with per-decision-kind weights (orders 1.2,
 marches 1.0, musters 0.6, raids 0.4), confidence shrinkage (`n/(n+10)`) and
-per-kind temperatures (orders 0.45, marches 0.3). Kinds the greedy does not
-score at all — Raven, blade, consolidate-muster — are deterministic instead of
-uniformly sampled, and sampling keeps only the top four candidates. Round-1/2
-cells with at least 100 observations and a 0.6 top order become an opening book.
+per-kind temperatures (orders 0.45, marches 0.3). Marches and raids use the
+target-order-family table when it has the key and fall back to the marginal
+`origin>target` one. Kinds the greedy does not score at all — Raven, blade,
+consolidate-muster — are deterministic instead of uniformly sampled, and
+sampling keeps only the top four candidates. Round-1/2 cells with at least 100
+observations and a 0.6 top order become an opening book.
 
 ```
 agot gauntlet --candidate human-prior --opponents greedy --games 300 --seed 7
@@ -233,9 +236,9 @@ run7 (`evaluate_models_match`), which is also what the run8 gate uses.
 It is a **style prior**, not a clone: the frequencies are marginal, because the
 log has no intermediate board states. Use it as a varied curriculum opponent
 (at a low seat rate) and as a calibration cross-check, not as the main teacher.
-The next data lever is conditioning the march/raid/muster tables on the order
-type and board context; the next policy lever is the mixture blend and the
-per-region planning normalisation.
+The next data lever is the remaining action tables (muster by port/fortification,
+House cards, bids) and the smoothing/previous-order state; the next policy
+lever is the mixture blend and the per-region planning normalisation.
 
 ## Planned use
 
