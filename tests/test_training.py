@@ -166,6 +166,37 @@ def test_model_vs_factory_swaps_three_seats_each(monkeypatch) -> None:
     assert result.win_rate_a == 0.5
 
 
+def test_summarize_plan_exposes_the_eval_win_rate_and_interval() -> None:
+    from agot.training.evaluate import (
+        GameOutcome,
+        MatchGame,
+        MatchPlan,
+        summarize_plan,
+    )
+
+    houses = GameConfig().houses
+    plan = MatchPlan(
+        houses=houses,
+        seed=0,
+        games=(
+            MatchGame(index=0, seed=0, swap=False),
+            MatchGame(index=1, seed=1, swap=True),
+        ),
+    )
+    result = summarize_plan(
+        [
+            GameOutcome(index=0, winner=houses[0], steps=10),
+            GameOutcome(index=1, winner=houses[0], steps=10),
+        ],
+        plan,
+        houses,
+    )
+
+    assert result.wins_a == 1 and result.wins_b == 1
+    assert result.win_rate == result.win_rate_a == 0.5
+    assert result.ci_low < 0.5 < result.ci_high
+
+
 def test_summarize_plan_counts_a_step_limit_draw() -> None:
     from agot.training.evaluate import (
         GameOutcome,

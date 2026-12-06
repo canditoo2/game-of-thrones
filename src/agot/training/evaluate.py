@@ -30,11 +30,18 @@ class MatchResult:
     draws: int = 0
     win_rate_a: float = 0.0
     win_rate_b: float = 0.0
+    ci_low: float = 0.0
+    ci_high: float = 0.0
     average_steps: float = 0.0
     seats_of_a: list[str] = field(default_factory=list)
     #: Win rate of A when it controls each house (and of B in the mirror).
     per_house_a: dict[str, float] = field(default_factory=dict)
     per_house_b: dict[str, float] = field(default_factory=dict)
+
+    @property
+    def win_rate(self) -> float:
+        """The candidate's (side A) rate, the name the training eval logs."""
+        return self.win_rate_a
 
     def as_dict(self) -> dict:
         return {
@@ -44,6 +51,8 @@ class MatchResult:
             "draws": self.draws,
             "win_rate_a": self.win_rate_a,
             "win_rate_b": self.win_rate_b,
+            "ci_low": self.ci_low,
+            "ci_high": self.ci_high,
             "average_steps": self.average_steps,
             "per_house_a": self.per_house_a,
             "per_house_b": self.per_house_b,
@@ -241,6 +250,7 @@ def evaluate_match(
             result.wins_b += 1
     result.win_rate_a = result.wins_a / max(1, result.games)
     result.win_rate_b = result.wins_b / max(1, result.games)
+    result.ci_low, result.ci_high = wilson_interval(result.wins_a, result.games)
     result.average_steps = total_steps / max(1, result.games)
     result.seats_of_a = sorted(split_houses(houses, False)[0])
     return result
@@ -473,6 +483,7 @@ def evaluate_model_vs_factory(
             result.draws += 1
     result.win_rate_a = result.wins_a / max(1, result.games)
     result.win_rate_b = result.wins_b / max(1, result.games)
+    result.ci_low, result.ci_high = wilson_interval(result.wins_a, result.games)
     result.average_steps = total_steps / max(1, result.games)
     result.seats_of_a = sorted(split_houses(houses, False)[0])
     return result
@@ -580,6 +591,7 @@ def summarize_plan(
             result.draws += 1
     result.win_rate_a = result.wins_a / max(1, result.games)
     result.win_rate_b = result.wins_b / max(1, result.games)
+    result.ci_low, result.ci_high = wilson_interval(result.wins_a, result.games)
     result.average_steps = total_steps / max(1, result.games)
     result.seats_of_a = sorted(split_houses(houses, False)[0])
     result.per_house_a = {
