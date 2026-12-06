@@ -20,7 +20,12 @@ launch-cell child at iteration 9; the run resumed from the saved state (9) and
 it. After the 2026-12-06 runtime expired, the cached `fb5ca07` wheel (source key
 `59f249fdb80a`) was reinstalled and the run resumed from state 9; the aborted
 iteration-10 weights are backed up as `agot.iter10-aborted.pt`, so iteration 10 is
-redone once. The gate is deferred: candidates queue every 25 iterations and `agot gate` must be
+redone once. Iteration 10 then exposed a logging bug: the `--eval-checkpoint` path
+returns a `MatchResult`, which lacked `win_rate`/`ci_low`/`ci_high`; fixed in
+`d41e742` (`MatchResult.win_rate` is side A and every builder fills the Wilson
+interval). The live run uses the cached wheel with the fixed `evaluate.py` copied into
+site-packages, so the Rust engine is unchanged. That eval is 60 six-seat net games
+(~45 min), so every 10 iterations costs much more than a 2.1 min self-play iteration. The gate is deferred: candidates queue every 25 iterations and `agot gate` must be
 run separately, so `agot-best.pt` stays run7 until a verdict. Run8 was never launched (there is no `run8/` on Drive) and is superseded. The
 human-prior validation is the reason: 39.0% against five greedy seats on a fresh
 600-game seed-11 block (greedy 13.7%), and 70.0% (84/120) in a 3v3 against run7 at 128
