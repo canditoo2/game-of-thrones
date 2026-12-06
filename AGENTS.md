@@ -17,7 +17,10 @@ onnx-fp32` and the compact graph. A Colab kernel restart on 2026-12-02 killed th
 launch-cell child at iteration 9; the run resumed from the saved state (9) and
 75,721-example replay and was relaunched **detached** from the Colab terminal
 (`start_new_session`, output in `run9/train.out`), so a kernel restart no longer kills
-it. The gate is deferred: candidates queue every 25 iterations and `agot gate` must be
+it. After the 2026-12-06 runtime expired, the cached `fb5ca07` wheel (source key
+`59f249fdb80a`) was reinstalled and the run resumed from state 9; the aborted
+iteration-10 weights are backed up as `agot.iter10-aborted.pt`, so iteration 10 is
+redone once. The gate is deferred: candidates queue every 25 iterations and `agot gate` must be
 run separately, so `agot-best.pt` stays run7 until a verdict. Run8 was never launched (there is no `run8/` on Drive) and is superseded. The
 human-prior validation is the reason: 39.0% against five greedy seats on a fresh
 600-game seed-11 block (greedy 13.7%), and 70.0% (84/120) in a 3v3 against run7 at 128
